@@ -1,14 +1,13 @@
 import { EmailClient } from '@azure/communication-email';
-import { DefaultAzureCredential } from '@azure/identity';
 
-const endpoint = process.env['ACS_ENDPOINT']!;
+const connectionString = process.env['ACS_CONNECTION_STRING']!;
 const senderEmail = process.env['ACS_SENDER_EMAIL']!;
 
 let emailClient: EmailClient | null = null;
 
 function getEmailClient(): EmailClient {
   if (!emailClient) {
-    emailClient = new EmailClient(endpoint, new DefaultAzureCredential());
+    emailClient = new EmailClient(connectionString);
   }
   return emailClient;
 }
