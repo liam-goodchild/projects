@@ -12,10 +12,6 @@ OVERALL_RANK_COLUMNS = {
     "avg_monthly_crimes_per_1000_population": "Average Monthly Crimes per 1,000 Population",
     "overall_rank": "Overall Rank",
     "average_house_price": "Average House Price",
-    "median_house_price": "Median House Price",
-    "house_sales_count": "House Sales Count",
-    "house_price_period_start": "House Price Period Start",
-    "house_price_period_end": "House Price Period End",
     "post_town": "Post Town",
     "coverage_area": "Coverage Area",
 }
