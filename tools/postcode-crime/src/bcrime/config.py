@@ -48,3 +48,6 @@ class Paths:
     collection_errors: Path = COLLECTION_ERRORS_CSV
     outputs: Path = OUTPUTS
     processed: Path = DATA_PROCESSED
+
+
+EXCLUDED_POSTCODE_DISTRICTS = {"B99"}

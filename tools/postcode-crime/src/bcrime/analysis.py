@@ -15,12 +15,6 @@ def load_population(path: str) -> pd.DataFrame:
         population["postcode_district"].str.upper().str.replace(" ", "", regex=False)
     )
     population["population"] = pd.to_numeric(population["population"], errors="coerce")
-    invalid = population[population["population"].isna() | (population["population"] <= 0)]
-    if not invalid.empty:
-        districts = ", ".join(invalid["postcode_district"].astype(str).head(10))
-        raise ValueError(
-            f"Population must be a positive number for every district. Invalid: {districts}"
-        )
     return population
 
 
@@ -34,6 +28,14 @@ def analyse(
         raise ValueError(
             "Population missing for postcode districts: " + ", ".join(missing_population)
         )
+    population = population[population["postcode_district"].isin(required_postcodes)].copy()
+    invalid_population = population[
+        population["population"].isna() | (population["population"] <= 0)
+    ]
+    if not invalid_population.empty:
+        districts = ", ".join(invalid_population["postcode_district"].astype(str).head(10))
+        message = "Population must be a positive number for every included district."
+        raise ValueError(f"{message} Invalid: {districts}")
 
     successful_months = (
         monthly_counts[["postcode_district", "month"]]

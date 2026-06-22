@@ -61,4 +61,5 @@ def collect_crime_counts(
                     error_rows.append(
                         {"postcode_district": district, "month": month, "error_reason": str(exc)}
                     )
-    return pd.DataFrame(count_rows), pd.DataFrame(error_rows)
+    error_columns = ["postcode_district", "month", "error_reason"]
+    return pd.DataFrame(count_rows), pd.DataFrame(error_rows, columns=error_columns)

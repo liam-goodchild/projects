@@ -104,11 +104,15 @@ def report() -> None:
     monthly = pd.read_csv(MONTHLY_COUNTS_CSV, dtype={"postcode_district": str})
     population = load_population(str(POPULATION_CSV))
     errors_path = OUTPUTS / "collection_errors.csv"
-    errors = (
-        pd.read_csv(errors_path)
-        if errors_path.exists()
-        else pd.DataFrame(columns=["postcode_district", "month", "error_reason"])
-    )
+    error_columns = ["postcode_district", "month", "error_reason"]
+    try:
+        errors = (
+            pd.read_csv(errors_path)
+            if errors_path.exists() and errors_path.stat().st_size > 0
+            else pd.DataFrame(columns=error_columns)
+        )
+    except pd.errors.EmptyDataError:
+        errors = pd.DataFrame(columns=error_columns)
     frames = analyse(postcodes, monthly, population)
     workbook = write_outputs(frames, errors, monthly, OUTPUTS)
     typer.echo(f"Wrote report workbook to {workbook}")

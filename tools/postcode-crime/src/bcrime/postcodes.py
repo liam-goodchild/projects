@@ -6,7 +6,7 @@ from io import StringIO
 
 import pandas as pd
 
-from bcrime.config import POSTCODES_IO_BASE, WIKIPEDIA_URL
+from bcrime.config import EXCLUDED_POSTCODE_DISTRICTS, POSTCODES_IO_BASE, WIKIPEDIA_URL
 from bcrime.http import HttpClient
 
 POSTCODE_DISTRICT_RE = re.compile(r"\bB\d{1,2}\b", re.IGNORECASE)
@@ -55,6 +55,7 @@ def fetch_wikipedia_postcodes(url: str = WIKIPEDIA_URL) -> pd.DataFrame:
     if not rows:
         raise RuntimeError("No B postcode district table found on Wikipedia page.")
     frame = pd.DataFrame(rows).drop_duplicates(subset=["postcode_district"])
+    frame = frame[~frame["postcode_district"].isin(EXCLUDED_POSTCODE_DISTRICTS)].copy()
     frame["sort_number"] = frame["postcode_district"].str.extract(r"B(\d+)").astype(int)
     frame = frame.sort_values("sort_number").drop(columns=["sort_number"]).reset_index(drop=True)
     return frame
