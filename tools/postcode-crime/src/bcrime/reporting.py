@@ -12,21 +12,7 @@ def write_outputs(
     output_dir: Path,
 ) -> Path:
     output_dir.mkdir(parents=True, exist_ok=True)
-    files = {
-        "postcode_summary": output_dir / "postcode_summary.csv",
-        "overall_rank": output_dir / "overall_rank.csv",
-        "category_ranks": output_dir / "category_ranks.csv",
-    }
-    for name, path in files.items():
-        frames[name].to_csv(path, index=False)
-    errors.to_csv(output_dir / "collection_errors.csv", index=False)
-    monthly_counts.to_csv(output_dir / "raw_monthly_counts.csv", index=False)
-
-    workbook = output_dir / "crime_report.xlsx"
+    workbook = output_dir / "overall_rank.xlsx"
     with pd.ExcelWriter(workbook, engine="openpyxl") as writer:
         frames["overall_rank"].to_excel(writer, sheet_name="Overall Ranking", index=False)
-        frames["postcode_summary"].to_excel(writer, sheet_name="Postcode Summary", index=False)
-        frames["category_ranks"].to_excel(writer, sheet_name="Category Rankings", index=False)
-        errors.to_excel(writer, sheet_name="Collection Errors", index=False)
-        monthly_counts.to_excel(writer, sheet_name="Raw Monthly Counts", index=False)
     return workbook
