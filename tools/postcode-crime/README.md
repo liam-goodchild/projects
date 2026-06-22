@@ -13,14 +13,13 @@ python -m venv .venv
 
 ```powershell
 bcrime refresh-postcodes
-bcrime refresh-population-template
-# Fill data/input/population.csv with postcode_district,population,population_source
+bcrime refresh-population
 bcrime collect-crime
 bcrime analyse
 bcrime report
 ```
 
-Or run the full pipeline after population exists:
+Or run the full pipeline:
 
 ```powershell
 bcrime run
@@ -35,4 +34,5 @@ bcrime run
 - `outputs/raw_monthly_counts.csv`
 - `outputs/crime_report.xlsx`
 
-The rate-based analysis fails if `data/input/population.csv` is missing or incomplete.
+Population is fetched from Nomis Census 2021 P004 postcode-district usual resident counts. The rate-based analysis fails if `data/input/population.csv` is missing or incomplete.
+

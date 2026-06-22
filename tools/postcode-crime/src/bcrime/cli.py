@@ -5,6 +5,7 @@ import typer
 from bcrime.analysis import analyse, load_population
 from bcrime.config import MONTHLY_COUNTS_CSV, OUTPUTS, POPULATION_CSV, POSTCODES_CSV
 from bcrime.crime import collect_crime_counts, latest_crime_months
+from bcrime.population import population_for_postcodes
 from bcrime.postcodes import (
     create_population_template,
     enrich_with_outcode_coordinates,
@@ -23,6 +24,19 @@ def refresh_postcodes() -> None:
     postcodes = enrich_with_outcode_coordinates(postcodes)
     postcodes.to_csv(POSTCODES_CSV, index=False)
     typer.echo(f"Wrote {len(postcodes)} postcode districts to {POSTCODES_CSV}")
+
+
+@app.command("refresh-population")
+def refresh_population() -> None:
+    """Fetch Census 2021 postcode-district population from Nomis."""
+    if not POSTCODES_CSV.exists():
+        refresh_postcodes()
+    import pandas as pd
+
+    postcodes = pd.read_csv(POSTCODES_CSV, dtype={"postcode_district": str})
+    population = population_for_postcodes(postcodes)
+    population.to_csv(POPULATION_CSV, index=False)
+    typer.echo(f"Wrote {len(population)} population rows to {POPULATION_CSV}")
 
 
 @app.command("refresh-population-template")
@@ -105,9 +119,6 @@ def run() -> None:
     """Run refresh-postcodes, collect-crime, analyse, and report."""
     refresh_postcodes()
     if not POPULATION_CSV.exists():
-        refresh_population_template()
-        raise typer.BadParameter(
-            f"Population template created at {POPULATION_CSV}; fill it in then rerun bcrime run."
-        )
+        refresh_population()
     collect_crime()
     report()
