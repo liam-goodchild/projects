@@ -3,8 +3,15 @@ from __future__ import annotations
 import typer
 
 from bcrime.analysis import analyse, load_population
-from bcrime.config import MONTHLY_COUNTS_CSV, OUTPUTS, POPULATION_CSV, POSTCODES_CSV
+from bcrime.config import (
+    HOUSE_PRICES_CSV,
+    MONTHLY_COUNTS_CSV,
+    OUTPUTS,
+    POPULATION_CSV,
+    POSTCODES_CSV,
+)
 from bcrime.crime import collect_crime_counts, latest_crime_months
+from bcrime.house_prices import collect_house_prices
 from bcrime.population import population_for_postcodes
 from bcrime.postcodes import (
     create_population_template,
@@ -74,6 +81,20 @@ def collect_crime() -> None:
         typer.echo(f"Wrote {len(errors)} collection errors to {OUTPUTS / 'collection_errors.csv'}")
 
 
+@app.command("refresh-house-prices")
+def refresh_house_prices() -> None:
+    """Fetch and aggregate 24 months of Land Registry sold prices by postcode district."""
+    if not POSTCODES_CSV.exists():
+        refresh_postcodes()
+    import pandas as pd
+
+    postcodes = pd.read_csv(POSTCODES_CSV, dtype={"postcode_district": str})
+    house_prices = collect_house_prices(postcodes)
+    HOUSE_PRICES_CSV.parent.mkdir(parents=True, exist_ok=True)
+    house_prices.to_csv(HOUSE_PRICES_CSV, index=False)
+    typer.echo(f"Wrote {len(house_prices)} house price rows to {HOUSE_PRICES_CSV}")
+
+
 @app.command("analyse")
 def analyse_command() -> None:
     """Create CSV rankings from collected crime data and population data."""
@@ -114,7 +135,8 @@ def report() -> None:
     except pd.errors.EmptyDataError:
         errors = pd.DataFrame(columns=error_columns)
     frames = analyse(postcodes, monthly, population)
-    workbook = write_outputs(frames, errors, monthly, OUTPUTS)
+    house_prices = pd.read_csv(HOUSE_PRICES_CSV) if HOUSE_PRICES_CSV.exists() else None
+    workbook = write_outputs(frames, errors, monthly, OUTPUTS, house_prices=house_prices)
     typer.echo(f"Wrote report workbook to {workbook}")
 
 
@@ -125,4 +147,5 @@ def run() -> None:
     if not POPULATION_CSV.exists():
         refresh_population()
     collect_crime()
+    refresh_house_prices()
     report()

@@ -12,6 +12,7 @@ POSTCODES_CSV = DATA_INPUT / "b_postcode_districts.csv"
 POPULATION_CSV = DATA_INPUT / "population.csv"
 MONTHLY_COUNTS_CSV = DATA_PROCESSED / "monthly_crime_counts.csv"
 COLLECTION_ERRORS_CSV = OUTPUTS / "collection_errors.csv"
+HOUSE_PRICES_CSV = DATA_PROCESSED / "house_prices.csv"
 
 WIKIPEDIA_URL = "https://en.wikipedia.org/wiki/B_postcode_area"
 POLICE_API_BASE = "https://data.police.uk/api"
@@ -51,3 +52,8 @@ class Paths:
 
 
 EXCLUDED_POSTCODE_DISTRICTS = {"B99"}
+
+LAND_REGISTRY_PPD_BASE = (
+    "http://prod.publicdata.landregistry.gov.uk.s3-website-eu-west-1.amazonaws.com"
+)
+HOUSE_PRICE_MONTHS = 24
