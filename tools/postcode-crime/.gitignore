@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Generated data/reports
+outputs/*
+!outputs/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+data/raw/*
+!data/raw/.gitkeep
+
+# Local user-supplied population data may be regenerated/imported
+# Keep the template tracked, but avoid accidental large source downloads.
+data/input/population_source_*
