@@ -6,7 +6,7 @@ import pytest
 from bcrime.analysis import analyse
 
 
-def test_analyse_ranks_by_annual_crimes_per_1000_and_annualises_partial_year() -> None:
+def test_analyse_normalises_population_and_annualises_partial_year() -> None:
     postcodes = pd.DataFrame(
         [
             {"postcode_district": "B1", "post_town": "BIRMINGHAM", "coverage_area": "Central"},
@@ -46,12 +46,14 @@ def test_analyse_ranks_by_annual_crimes_per_1000_and_annualises_partial_year() -
 
     result = analyse(postcodes, monthly, population)
 
-    overall = result["overall_rank"]
+    overall = result["postcode_summary"]
     b2 = overall.loc[overall["postcode_district"] == "B2"].iloc[0]
     b1 = overall.loc[overall["postcode_district"] == "B1"].iloc[0]
     assert b2["annual_total_crimes"] == 60
-    assert b2["overall_rank"] == 1
-    assert b1["overall_rank"] == 2
+    assert b2["annual_crimes_per_1000_population"] == 60
+    assert b1["annual_crimes_per_1000_population"] == 120
+    assert pd.isna(b2["recent_annual_crimes_per_1000_population"])
+    assert b1["recent_annual_crimes_per_1000_population"] == 120
 
 
 def test_analyse_fails_when_population_missing() -> None:
@@ -87,5 +89,5 @@ def test_missing_category_months_are_zero_filled_by_collector_contract() -> None
 
     result = analyse(postcodes, monthly, population)
 
-    robbery = result["category_ranks"].iloc[0]
+    robbery = result["crime_categories"].iloc[0]
     assert robbery["annual_crimes_per_1000_population"] == 0

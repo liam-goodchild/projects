@@ -8,18 +8,15 @@ DATA_INPUT = ROOT / "data" / "input"
 DATA_PROCESSED = ROOT / "data" / "processed"
 OUTPUTS = ROOT / "outputs"
 
-POSTCODES_CSV = DATA_INPUT / "b_postcode_districts.csv"
+POSTCODES_CSV = DATA_INPUT / "postcode_districts.csv"
 POPULATION_CSV = DATA_INPUT / "population.csv"
 MONTHLY_COUNTS_CSV = DATA_PROCESSED / "monthly_crime_counts.csv"
 COLLECTION_ERRORS_CSV = OUTPUTS / "collection_errors.csv"
 HOUSE_PRICES_CSV = DATA_PROCESSED / "house_prices.csv"
 
-WIKIPEDIA_URL = "https://en.wikipedia.org/wiki/B_postcode_area"
 POLICE_API_BASE = "https://data.police.uk/api"
 POSTCODES_IO_BASE = "https://api.postcodes.io"
 
-REQUIRED_MONTHS = 12
-MIN_MONTHS_FOR_RANKING = 10
 HTTP_TIMEOUT_SECONDS = 30.0
 HTTP_RETRIES = 3
 
@@ -51,9 +48,15 @@ class Paths:
     processed: Path = DATA_PROCESSED
 
 
-EXCLUDED_POSTCODE_DISTRICTS = {"B99"}
 
 LAND_REGISTRY_PPD_BASE = (
-    "http://prod.publicdata.landregistry.gov.uk.s3-website-eu-west-1.amazonaws.com"
+    "https://price-paid-data.publicdata.landregistry.gov.uk"
 )
 HOUSE_PRICE_MONTHS = 24
+
+BOUNDARIES_JSON = DATA_INPUT / "district_boundaries.geojson"
+SCHOOLS_CSV = DATA_PROCESSED / "schools.csv"
+HOUSE_HISTORY_CSV = DATA_PROCESSED / "house_price_history.csv"
+RAW = ROOT / "data" / "raw"
+BIRMINGHAM_LATITUDE = 52.4797
+BIRMINGHAM_LONGITUDE = -1.9027

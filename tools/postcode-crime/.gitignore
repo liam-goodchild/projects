@@ -15,3 +15,5 @@ data/raw/*
 # Local user-supplied population data may be regenerated/imported
 # Keep the template tracked, but avoid accidental large source downloads.
 data/input/population_source_*
+data/input/postcode_districts.csv
+data/input/district_boundaries.geojson

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A place to grow · Birmingham area explorer</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#193b3b;background:#f4f3ed;font-size:15px}
+*{box-sizing:border-box}body{margin:0}header{background:#143e3e;color:#fff;padding:40px max(24px,5vw)}
+h1{font-family:Georgia,serif;font-size:clamp(32px,4vw,54px);font-weight:normal;margin:10px 0}
+header p{max-width:850px;line-height:1.6;color:#d8e8e4}.eyebrow{text-transform:uppercase;letter-spacing:.18em;font-size:12px;color:#d4dba1}
+main{padding:24px max(18px,4vw);max-width:1900px;margin:auto}.cards{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+.card{background:#fff;border:1px solid #d8dfd9;border-radius:10px;padding:18px 24px;flex:1;min-width:200px}
+.card strong{display:block;font-size:25px;margin-top:6px}.card span{font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+button,select,input{font:inherit;border:1px solid #96aaa3;border-radius:6px;padding:9px 12px;background:#fff;color:#193b3b}
+button{cursor:pointer}button:hover{background:#edf3e9}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #cf912b;outline-offset:2px}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0}nav button[aria-pressed=true]{background:#143e3e;color:#fff;border-color:#143e3e}
+.filters{display:flex;flex-wrap:wrap;gap:15px;align-items:end;margin:15px 0}label{display:flex;flex-direction:column;gap:5px;font-size:13px}
+input{min-width:240px}.table-wrap{overflow:auto;background:#fff;border:1px solid #d8dfd9;border-radius:8px;max-height:70vh}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:12px 14px;border-bottom:1px solid #e4e9e3;white-space:nowrap}
+th{position:sticky;top:0;background:#e8eee5;z-index:1}th button{border:0;border-radius:0;padding:0;background:none;font-size:12px;font-weight:650;text-align:left;max-width:155px;white-space:normal}
+tbody tr{background:#fff}tbody td:first-child{position:sticky;left:0;background:inherit;z-index:1}th:first-child{left:0;z-index:2}
+tbody tr:nth-child(even){background:#fafbf7}tbody tr:hover{background:#f0f3df}td:first-child{font-weight:650}a{color:#176457}
+h2{font:normal 28px Georgia,serif;margin-bottom:8px}.hint{color:#52685f;line-height:1.6;max-width:1100px;font-size:14px}
+.notice{border-left:4px solid #c3943c;padding:12px 18px;background:#fff8e7;line-height:1.55;margin:16px 0}
+details{margin:20px 0;background:#fff;padding:18px;border:1px solid #d8dfd9;border-radius:8px}summary{cursor:pointer;font-weight:650}
+details p,details li{line-height:1.6;max-width:1100px}.pager{display:flex;gap:12px;align-items:center;justify-content:flex-end;margin:14px 0}
+footer{color:#52685f;font-size:12px;padding:20px 0}.empty{padding:30px;white-space:normal}button:disabled{opacity:.45;cursor:default}[hidden]{display:none!important}
+</style>
+<header><div class="eyebrow">Birmingham & beyond · A family home search</div>
+<h1>A place to grow.</h1><p>Explore postcode districts near family. Compare recorded crime per resident,
+sold house prices and nearby schools, then take a closer look at the places that suit you.</p></header>
+<main>
+<div class="cards"><div class="card"><span>Postcode districts</span><strong id="district-count"></strong></div>
+<div class="card"><span>Crime records collected</span><strong id="crime-period"></strong></div>
+<div class="card"><span>Sold-price history</span><strong id="price-period"></strong></div>
+<div class="card"><span>Search boundary</span><strong id="radius"></strong></div></div>
+<div class="notice" id="status"></div>
+<nav aria-label="Report sections" id="tabs"></nav>
+<h2 id="section-title"></h2><p class="hint" id="section-hint"></p>
+<div class="filters">
+<label>Postcode district<select id="district"><option value="">All districts</option></select></label>
+<label>Search this table<input type="search" id="search" placeholder="Search names, places or fields"></label>
+<label id="year-filter" hidden>Year<select id="year"><option value="">All years</option></select></label>
+<label id="build-filter" hidden>Property age<select id="build"><option value="All">All sales</option><option value="Y">New build</option><option value="N">Existing property</option></select></label>
+<label id="type-filter" hidden>Property type<select id="type"><option value="All">All types</option><option value="D">Detached</option><option value="S">Semi-detached</option><option value="T">Terraced</option><option value="F">Flat / maisonette</option></select></label>
+</div>
+<div class="table-wrap"><table><caption id="table-caption" hidden></caption><thead id="head"></thead><tbody id="body"></tbody></table></div>
+<div class="pager"><span id="row-count" role="status"></span><button id="previous">Previous</button><button id="next">Next</button></div>
+<details><summary>How to interpret these figures and their sources</summary>
+<p><b>Distance and geography.</b> Districts qualify when their polygon centre is within the selected straight-line radius of Birmingham Council House (52.4797, −1.9027). Some parts of a district can lie outside that radius. This is not a driving-distance or journey-time estimate. Crime is counted across the whole selected polygon, not a one-mile circle. The community-maintained boundaries are approximate and may differ from Census postcode geography or newer developments. Source: <a href="https://github.com/missinglink/uk-postcode-polygons">Wikipedia contributors via missinglink/uk-postcode-polygons</a>, © Wikipedia contributors, <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.</p>
+<p><b>Crime.</b> Recorded crimes and anti-social behaviour incidents are divided by <a href="https://www.nomisweb.co.uk/sources/census_2021_pc">Census 2021 resident population</a>, multiplied by 1,000, then annualised by multiplying by 12 / months collected. The historical rate uses a fixed 2021 denominator, not each year's population. It is an indicative area comparison, not a probability of victimisation. Visitors, shops, transport hubs, under-reporting, changing classifications and changes in recording affect comparisons. Historic category definitions are not directly comparable; original older category names are retained.</p>
+<p>The recent rate requires all 12 months in the common latest window; a missing month leaves the rate blank. Annual figures show their month counts and whether the year is complete. Months with missing historically observed force files or download failures are excluded from rates but retained in the raw CSV. Other publishing omissions can remain undetectable. Published rows with repeated crime IDs are retained because their locations can differ; these are flagged as possible source duplicates. Unlocated records cannot be assigned to a postcode, and anonymised locations introduce boundary uncertainty. An absent value is not zero. Sources: <a href="https://data.police.uk/data/archive/">Police.uk archives</a>, <a href="https://data.police.uk/docs/">API</a>, <a href="https://data.police.uk/about/">methodology</a> and <a href="https://data.police.uk/changelog/">known data issues</a>, Open Government Licence v3.0.</p>
+<p><b>Prices.</b> Overview prices cover the latest 24 months ending at the newest selected-area sale; the actual sale dates and sample sizes are shown. Annual prices retain every downloaded year from 1995. These are nominal completed-sale prices, not asking prices, valuations or an inflation-adjusted price index. Mean and median are computed from individual sales; small samples and changes in property mix can distort comparisons. Only standard category A residential transactions are included; additional category B transactions, other property types and deletion records are excluded. Recent months are provisional because registrations arrive late. Source: <a href="https://www.gov.uk/government/statistical-data-sets/price-paid-data-downloads">HM Land Registry Price Paid Data</a>, Contains HM Land Registry data © Crown copyright and database right 2021. This data is licensed under the Open Government Licence v3.0. New-build sales do not establish that a development has homes available now.</p>
+<p><b>Schools.</b> Open primary, secondary, middle and all-through establishments are shown from <a href="https://get-information-schools.service.gov.uk/">DfE Get Information about Schools</a> (Open Government Licence v3.0). Distances are straight-line from the district centre, or from the named full property postcode when supplied. State and independent schools are included and their type is shown. Schools missing usable coordinates are excluded. Follow each official record to check admissions and inspection information; proximity does not imply catchment eligibility, available places or guaranteed admission. The schools available when your child enrols may differ from today's list.</p>
+</details>
+<footer id="generated"></footer>
+</main>
+<script id="report-data" type="application/json">__REPORT_DATA__</script>
+<script>
+const data=JSON.parse(document.getElementById('report-data').textContent);
+const el=id=>document.getElementById(id);
+const sections={
+ postcode_summary:{title:'Explore the areas',hint:'Sort any column to compare areas. Recent crime uses the same latest 12-month window; historical rates average all successfully collected months. Prices cover the latest 24 months of selected-area sales. Select a district to carry it across the other tabs.',columns:[['postcode_district','District'],['distance_miles','Miles from Birmingham'],['population','Residents · Census 2021'],['recent_annual_crimes_per_1000_population','Recent crime / 1,000 residents / year'],['recent_months','Recent months · of 12'],['annual_crimes_per_1000_population','Historical crime / 1,000 residents / year'],['months_used','Historical months'],['crime_period_start','Crime from'],['crime_period_end','Crime to'],['average_house_price','Mean sold price · £'],['median_house_price','Median sold price · £'],['house_sales_count','Sales · 24 months'],['new_build_average_house_price','New-build mean · £'],['new_build_median_house_price','New-build median · £'],['new_build_house_sales_count','New-build sales'],['house_price_period_start','First sale in window'],['house_price_period_end','Last sale in window'],['nearest_primary_miles','Nearest primary · miles'],['nearby_primary_schools','Nearby primary schools'],['nearest_secondary_miles','Nearest secondary · miles'],['nearby_secondary_schools','Nearby secondary schools']]},
+ crime_history:{title:'Crime through the years',hint:'Counts include anti-social behaviour. Partial years are annualised for context and marked incomplete; compare complete years where possible.',columns:[['postcode_district','District'],['year','Year'],['observed_crimes','Recorded incidents'],['months_used','Months collected'],['complete_year','Complete year'],['annual_crimes_per_1000_population','Annualised / 1,000 residents'],['crime_period_start','From'],['crime_period_end','To']]},
+ house_price_history:{title:'What homes sold for',hint:'Explore annual completed sales, with new-build and property-type filters. All means and medians are calculated from individual transactions. Years with no recorded matching sales are absent; prices are not zero.',columns:[['postcode_district','District'],['year','Year'],['new_build','Property age'],['property_type','Property type'],['average_house_price','Mean sold price · £'],['median_house_price','Median sold price · £'],['house_sales_count','Number of sales'],['house_price_period_start','First sale'],['house_price_period_end','Last sale']]},
+ crime_categories:{title:'Types of recorded crime',hint:'Historical category rates use the months in which the category was collected. Classification changes mean some older categories cannot be compared directly with current ones.',columns:[['postcode_district','District'],['category_name','Category'],['observed_crimes','Recorded incidents'],['category_months','Months collected'],['annual_crimes_per_1000_population','Annualised / 1,000 residents']]},
+ schools:{title:'Schools nearby',hint:'School distances are measured from the search location shown, normally the district centre. A full property postcode gives a closer approximation to a prospective home. Follow the official record for admissions and inspection details.',columns:[['postcode_district','District'],['school_name','School'],['phase','Phase'],['school_distance_miles','Distance · miles'],['search_location','Measured from'],['school_radius_miles','Search radius · miles'],['school_postcode','School postcode'],['school_type','Type'],['age_from','Age from'],['age_to','Age to'],['admissions_policy','Admissions'],['gender','Gender'],['religious_character','Religious character'],['details_url','Official record'],['source_file','Source snapshot'],['schools_missing_coordinates_nationally','Unmapped schools · nationally']]},
+ collection_errors:{title:'Collection coverage & exclusions',hint:'Read these before comparing areas. Unlocated totals are force-wide, not a count of missing crimes in any one district. Missing historically observed force files make the district/month partial and exclude it from the calculated rates.',columns:[['postcode_district','District'],['month','Month'],['error_reason','Coverage note']]}
+};
+const labels=['Area overview','Annual crime','Sold prices','Crime categories','Schools','Coverage'];
+let active='postcode_summary',sortKey='postcode_district',ascending=true,page=0;
+const pageSize=100;
+const districts=data.postcode_summary.map(r=>r.postcode_district);
+for(const district of districts){const option=new Option(district,district);el('district').add(option)}
+el('district-count').textContent=districts.length;
+el('crime-period').textContent=data.crime_start?`${data.crime_start} – ${data.crime_end}`:'Not collected';
+const years=(data.house_price_history||[]).map(r=>Number(r.year));
+el('price-period').textContent=years.length?`${years.reduce((a,b)=>Math.min(a,b))} – ${years.reduce((a,b)=>Math.max(a,b))}`:'Not collected';
+el('radius').textContent=`${data.postcode_summary[0]?.search_radius_miles??30} miles · straight-line`;
+el('status').textContent=`Use column headings to sort. ${data.collection_errors.length.toLocaleString()} source coverage notes. Missing values are shown as —.${data.schools_collected?'':' School data has not been collected.'}${data.prices_collected?'':' House-price data has not been collected.'}`;
+el('generated').textContent=`Generated ${data.generated_at} · Static report; source links require an internet connection.`;
+Object.keys(sections).forEach((key,i)=>{const button=document.createElement('button');button.textContent=labels[i];button.dataset.section=key;button.onclick=()=>{active=key;sortKey='postcode_district';ascending=true;page=0;el('search').value='';updateYears();render()};el('tabs').append(button)});
+function updateYears(){el('year').replaceChildren(new Option('All years',''));const years=[...new Set((data[active]||[]).map(r=>r.year).filter(Boolean))].sort().reverse();years.forEach(y=>el('year').add(new Option(y,y)))}
+function format(value,key){if(value===null||value===undefined||value==='')return '—';if(typeof value==='boolean')return value?'Yes':'No';if(key==='new_build')return {All:'All sales',Y:'New build',N:'Existing'}[value]??value;if(key==='property_type')return {All:'All types',D:'Detached',S:'Semi-detached',T:'Terraced',F:'Flat / maisonette'}[value]??value;if(key==='year')return String(value);if(typeof value==='number')return value.toLocaleString('en-GB',{maximumFractionDigits:2});return String(value)}
+function render(){
+ const section=sections[active];el('section-title').textContent=section.title;el('section-hint').textContent=section.hint;el('table-caption').textContent=section.title;
+ document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.section===active)));
+ el('year-filter').hidden=!['crime_history','house_price_history'].includes(active);el('build-filter').hidden=active!=='house_price_history';el('type-filter').hidden=active!=='house_price_history';
+ let rows=(data[active]||[]).filter(r=>(!el('district').value||r.postcode_district===el('district').value||r.postcode_district==='all')&&(!el('search').value||Object.values(r).some(v=>String(v??'').toLowerCase().includes(el('search').value.toLowerCase()))));
+ if(!el('year-filter').hidden&&el('year').value)rows=rows.filter(r=>String(r.year)===el('year').value);
+ if(active==='house_price_history')rows=rows.filter(r=>r.new_build===el('build').value&&r.property_type===el('type').value);
+ rows.sort((a,b)=>{let x=a[sortKey],y=b[sortKey];const missing=v=>v===null||v===undefined||v==='';if(missing(x)||missing(y))return missing(x)-missing(y);let cmp=typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y),'en-GB',{numeric:true});return ascending?cmp:-cmp});
+ el('head').replaceChildren();const heading=document.createElement('tr');for(const [key,label] of section.columns){const th=document.createElement('th');th.scope='col';if(key===sortKey)th.setAttribute('aria-sort',ascending?'ascending':'descending');const button=document.createElement('button');button.textContent=label+(key===sortKey?(ascending?' ↑':' ↓'):'');button.onclick=()=>{ascending=sortKey===key?!ascending:true;sortKey=key;page=0;render()};th.append(button);heading.append(th)}el('head').append(heading);
+ el('body').replaceChildren();for(const row of rows.slice(page*pageSize,(page+1)*pageSize)){const tr=document.createElement('tr');for(const [key] of section.columns){const td=document.createElement('td');if(key==='details_url'&&/^https:\/\/get-information-schools\.service\.gov\.uk\/Establishments\/Establishment\/Details\/\d+$/.test(row[key])){const a=document.createElement('a');a.href=row[key];a.textContent='View school';a.target='_blank';a.rel='noopener';td.append(a)}else{td.textContent=format(row[key],key)}if(key==='error_reason'){td.style.whiteSpace='normal';td.style.minWidth='350px'}tr.append(td)}el('body').append(tr)}
+ if(!rows.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=section.columns.length;td.className='empty';td.textContent='No matching records. This may mean no data was collected or no records match these filters.';tr.append(td);el('body').append(tr)}
+ el('row-count').textContent=`${rows.length? page*pageSize+1:0}–${Math.min((page+1)*pageSize,rows.length)} of ${rows.length.toLocaleString()} records`;el('previous').disabled=page===0;el('next').disabled=(page+1)*pageSize>=rows.length;
+}
+for(const id of ['district','search','year','build','type'])el(id).addEventListener('input',()=>{page=0;render()});
+el('previous').onclick=()=>{page--;render()};el('next').onclick=()=>{page++;render()};render();
+</script>
+</html>

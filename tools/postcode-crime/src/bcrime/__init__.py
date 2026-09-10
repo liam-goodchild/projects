@@ -1,1 +1,1 @@
-"""B postcode crime analysis CLI."""
+"""Birmingham-area home-search CLI."""

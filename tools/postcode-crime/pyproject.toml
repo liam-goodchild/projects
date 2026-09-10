@@ -5,13 +5,15 @@ build-backend = "hatchling.build"
 [project]
 name = "b-postcode-crime-analysis"
 version = "0.1.0"
-description = "Collect and rank crime rates for B postcode districts."
+description = "Compare crime, sold prices and schools near Birmingham."
 requires-python = ">=3.12"
 dependencies = [
   "beautifulsoup4>=4.12",
   "httpx>=0.27",
   "lxml>=5.2",
-  "openpyxl>=3.1",
+  "shapely>=2.0",
+  "pyproj>=3.6",
+  "remotezip>=0.12",
   "pandas>=2.2",
   "typer>=0.12",
 ]
