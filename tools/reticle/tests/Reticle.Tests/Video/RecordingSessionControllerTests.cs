@@ -246,34 +246,7 @@ public sealed class RecordingSessionControllerTests : IDisposable
 
     private static void RunOnStaThread(Action action)
     {
-        Exception? captured = null;
-        Thread thread = new(() =>
-        {
-            try
-            {
-                if (System.Windows.Application.Current is null)
-                {
-                    _ = new System.Windows.Application
-                    {
-                        ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown,
-                    };
-                }
-
-                action();
-            }
-            catch (Exception ex)
-            {
-                captured = ex;
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-
-        if (captured is not null)
-        {
-            throw new InvalidOperationException("STA recording window test failed.", captured);
-        }
+        StaTestRunner.Run(action);
     }
 
     private static (Guid Subtype, uint Width, uint Height, int SampleCount) ProbeMp4Summary(string filePath)

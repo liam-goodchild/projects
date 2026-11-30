@@ -257,6 +257,212 @@ public sealed class CaptureOverlayStateTests : IDisposable
         });
     }
 
+    [Fact]
+    public void HandleRightClickAndEscape_CancelActiveStrokeOrInlineTextBeforeCancellingOverlay()
+    {
+        string settingsPath = Path.Combine(_tempDir, "cancel_settings.json");
+        SettingsStore store = new(settingsPath, startupRegistrar: null);
+        ReticleSettings settings = new();
+        ScreenshotActionService actionService = new(store, new FakePlatform());
+        using Bitmap desktop = new(400, 300);
+
+        CaptureOverlayState rightClickState = new(new Rectangle(0, 0, 400, 300), settings);
+        rightClickState.SetSelection(new Rectangle(20, 20, 200, 150));
+
+        rightClickState.SelectTool(AnnotationTool.Pen);
+        rightClickState.PointerDown(new Point(40, 40));
+        rightClickState.PointerMove(new Point(100, 80));
+        Assert.True(rightClickState.Annotations.IsDrawing);
+        Assert.Equal(SelectionInteractionKind.Annotating, rightClickState.Interaction);
+
+        rightClickState.HandleRightClick();
+        Assert.False(rightClickState.Annotations.IsDrawing);
+        Assert.Equal(SelectionInteractionKind.None, rightClickState.Interaction);
+        Assert.Equal(OverlayOutcome.None, rightClickState.Outcome);
+
+        rightClickState.SelectTool(AnnotationTool.Text);
+        rightClickState.PointerDown(new Point(50, 60));
+        Assert.NotNull(rightClickState.ActiveTextPosition);
+
+        rightClickState.HandleRightClick();
+        Assert.Null(rightClickState.ActiveTextPosition);
+        Assert.Equal(OverlayOutcome.None, rightClickState.Outcome);
+
+        rightClickState.HandleRightClick();
+        Assert.Equal(OverlayOutcome.Cancelled, rightClickState.Outcome);
+
+        CaptureOverlayState escapeState = new(new Rectangle(0, 0, 400, 300), settings);
+        escapeState.SetSelection(new Rectangle(20, 20, 200, 150));
+
+        escapeState.SelectTool(AnnotationTool.Line);
+        escapeState.PointerDown(new Point(30, 30));
+        escapeState.PointerMove(new Point(90, 90));
+        Assert.True(escapeState.HandleKeyDown(Keys.Escape, control: false, shift: false, alt: false, desktop, actionService));
+        Assert.False(escapeState.Annotations.IsDrawing);
+        Assert.Equal(OverlayOutcome.None, escapeState.Outcome);
+
+        escapeState.SelectTool(AnnotationTool.Text);
+        escapeState.PointerDown(new Point(60, 60));
+        Assert.NotNull(escapeState.ActiveTextPosition);
+        Assert.True(escapeState.HandleKeyDown(Keys.Escape, control: false, shift: false, alt: false, desktop, actionService));
+        Assert.Null(escapeState.ActiveTextPosition);
+        Assert.Equal(OverlayOutcome.None, escapeState.Outcome);
+
+        Assert.True(escapeState.HandleKeyDown(Keys.Escape, control: false, shift: false, alt: false, desktop, actionService));
+        Assert.Equal(OverlayOutcome.Cancelled, escapeState.Outcome);
+    }
+
+    [Fact]
+    public void CaptureOverlayWindow_FullscreenVideoModeKeepsVideoToolbarClearOfTopModePill()
+    {
+        RunOnStaThread(() =>
+        {
+            Rectangle bounds = new(0, 0, 800, 600);
+            using Bitmap desktop = new(bounds.Width, bounds.Height);
+            SettingsStore store = new(Path.Combine(_tempDir, "video_pill_settings.json"), startupRegistrar: null);
+            ReticleSettings settings = new();
+            ScreenshotActionService actionService = new(store, new FakePlatform());
+
+            CaptureOverlayWindow window = new(
+                desktop,
+                bounds,
+                settings,
+                store,
+                actionService,
+                OverlayMode.Video)
+            {
+                Opacity = 0,
+                ShowActivated = false,
+            };
+
+            try
+            {
+                window.Show();
+                System.Windows.Controls.Canvas canvas = Assert.IsType<System.Windows.Controls.Canvas>(window.Content);
+
+                System.Windows.Controls.Button fullscreenButton = FindToolbarButton(canvas, "Fullscreen");
+                fullscreenButton.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
+                Assert.Equal(bounds, window.State.Selection);
+
+                System.Windows.Controls.Border modePill = FindToolbarBorderContainingButton(canvas, "Screenshot");
+                System.Windows.Controls.Border videoToolbar = FindToolbarBorderContainingButton(canvas, "Record");
+
+                System.Windows.Rect modePillBounds = GetCanvasElementBounds(modePill);
+                System.Windows.Rect videoToolbarBounds = GetCanvasElementBounds(videoToolbar);
+
+                Assert.False(modePillBounds.IntersectsWith(videoToolbarBounds));
+                Assert.True(videoToolbarBounds.Top >= modePillBounds.Bottom);
+                Assert.True(videoToolbarBounds.Bottom <= canvas.Height);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void CaptureOverlayWindow_CopySaveAndPrintCommitPendingInlineTextBeforeExport()
+    {
+        RunOnStaThread(() =>
+        {
+            Rectangle bounds = new(0, 0, 640, 480);
+            using Bitmap desktop = new(bounds.Width, bounds.Height);
+            SettingsStore store = new(Path.Combine(_tempDir, "inline_commit_settings.json"), startupRegistrar: null);
+            ReticleSettings settings = new()
+            {
+                KeepSelection = true,
+                LastSelection = new SavedSelectionBounds(40, 40, 300, 200),
+            };
+
+            foreach (string actionLabel in new[] { "Copy", "Save", "Print" })
+            {
+                FakePlatform platform = new()
+                {
+                    NextSaveResult = new SaveDialogSelection(
+                        Path.Combine(_tempDir, $"inline_{actionLabel}.png"),
+                        ScreenshotImageFormat.Png),
+                    PrintResult = true,
+                };
+                ScreenshotActionService actionService = new(store, platform);
+
+                CaptureOverlayWindow window = new(
+                    desktop,
+                    bounds,
+                    settings,
+                    store,
+                    actionService,
+                    OverlayMode.Screenshot)
+                {
+                    Opacity = 0,
+                    ShowActivated = false,
+                };
+
+                try
+                {
+                    window.Show();
+                    System.Windows.Controls.Canvas canvas = Assert.IsType<System.Windows.Controls.Canvas>(window.Content);
+
+                    window.State.SelectTool(AnnotationTool.Text);
+                    window.State.BeginInlineText(new Point(80, 90));
+
+                    System.Windows.Controls.TextBox inlineBox = canvas.Children
+                        .OfType<System.Windows.Controls.TextBox>()
+                        .Single();
+                    inlineBox.Text = $"Typed before {actionLabel}";
+
+                    System.Windows.Controls.Button actionButton = FindToolbarButton(canvas, actionLabel);
+                    actionButton.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
+                    TextAnnotation committed = Assert.Single(window.State.Annotations.Items.OfType<TextAnnotation>());
+                    Assert.Equal($"Typed before {actionLabel}", committed.Text);
+                    Assert.Null(window.State.ActiveTextPosition);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }
+
+            List<string> reportedErrors = [];
+            FakePlatform failingPlatform = new()
+            {
+                ThrowOnCopy = true,
+            };
+            CaptureOverlayWindow errorWindow = new(
+                desktop,
+                bounds,
+                settings,
+                store,
+                new ScreenshotActionService(store, failingPlatform),
+                OverlayMode.Screenshot,
+                errorReporter: (_, message) => reportedErrors.Add(message))
+            {
+                Opacity = 0,
+                ShowActivated = false,
+            };
+
+            try
+            {
+                errorWindow.Show();
+                System.Windows.Controls.Canvas canvas = Assert.IsType<System.Windows.Controls.Canvas>(errorWindow.Content);
+                errorWindow.State.SelectTool(AnnotationTool.Text);
+                errorWindow.State.BeginInlineText(new Point(75, 85));
+                canvas.Children.OfType<System.Windows.Controls.TextBox>().Single().Text = "Survives error";
+
+                Assert.False(errorWindow.ExecuteCopyScreenshot());
+                Assert.Single(reportedErrors);
+                Assert.Equal(OverlayOutcome.None, errorWindow.State.Outcome);
+                Assert.Equal("Survives error", Assert.Single(errorWindow.State.Annotations.Items.OfType<TextAnnotation>()).Text);
+            }
+            finally
+            {
+                errorWindow.Close();
+            }
+        });
+    }
+
     public void Dispose()
     {
         try
@@ -273,31 +479,60 @@ public sealed class CaptureOverlayStateTests : IDisposable
 
     private static void RunOnStaThread(Action action)
     {
-        Exception? captured = null;
-        Thread thread = new(() =>
-        {
-            try
-            {
-                action();
-            }
-            catch (Exception ex)
-            {
-                captured = ex;
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
+        StaTestRunner.Run(action);
+    }
 
-        if (captured is not null)
+    private static System.Windows.Controls.Button FindToolbarButton(
+        System.Windows.Controls.Canvas canvas,
+        string labelSubstring)
+    {
+        foreach (System.Windows.Controls.Border border in canvas.Children.OfType<System.Windows.Controls.Border>())
         {
-            throw new InvalidOperationException("STA overlay toolbar test failed.", captured);
+            if (border.Child is System.Windows.Controls.StackPanel panel)
+            {
+                foreach (System.Windows.Controls.Button button in panel.Children.OfType<System.Windows.Controls.Button>())
+                {
+                    if (button.Content is string text && text.Contains(labelSubstring, StringComparison.Ordinal))
+                    {
+                        return button;
+                    }
+                }
+            }
         }
+
+        throw new InvalidOperationException($"Toolbar button containing '{labelSubstring}' was not found.");
+    }
+
+    private static System.Windows.Controls.Border FindToolbarBorderContainingButton(
+        System.Windows.Controls.Canvas canvas,
+        string labelSubstring)
+    {
+        foreach (System.Windows.Controls.Border border in canvas.Children.OfType<System.Windows.Controls.Border>())
+        {
+            if (border.Child is System.Windows.Controls.StackPanel panel
+                && panel.Children.OfType<System.Windows.Controls.Button>().Any(
+                    b => b.Content is string text && text.Contains(labelSubstring, StringComparison.Ordinal)))
+            {
+                return border;
+            }
+        }
+
+        throw new InvalidOperationException($"Toolbar border containing '{labelSubstring}' was not found.");
+    }
+
+    private static System.Windows.Rect GetCanvasElementBounds(System.Windows.FrameworkElement element)
+    {
+        element.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        double left = System.Windows.Controls.Canvas.GetLeft(element);
+        double top = System.Windows.Controls.Canvas.GetTop(element);
+        return new System.Windows.Rect(left, top, element.DesiredSize.Width, element.DesiredSize.Height);
     }
 
     private sealed class FakePlatform : IScreenshotPlatformAdapter
     {
         public int CopyCount { get; private set; }
+
+        public bool ThrowOnCopy { get; set; }
 
         public SaveDialogSelection? NextSaveResult { get; set; }
 
@@ -305,6 +540,11 @@ public sealed class CaptureOverlayStateTests : IDisposable
 
         public void SetClipboardBitmap(Bitmap bitmap)
         {
+            if (ThrowOnCopy)
+            {
+                throw new IOException("Simulated clipboard lock.");
+            }
+
             CopyCount++;
         }
 

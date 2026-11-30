@@ -41,6 +41,7 @@ public sealed class CaptureOverlayWindow : Window
     private readonly ReticleSettings _settings;
     private readonly SettingsStore _settingsStore;
     private readonly ScreenshotActionService _actionService;
+    private readonly Action<string, string> _errorReporter;
 
     private readonly Canvas _rootCanvas;
     private readonly WpfImage _frozenDesktopImage;
@@ -67,7 +68,8 @@ public sealed class CaptureOverlayWindow : Window
         ReticleSettings settings,
         SettingsStore settingsStore,
         ScreenshotActionService actionService,
-        OverlayMode initialMode = OverlayMode.Screenshot)
+        OverlayMode initialMode = OverlayMode.Screenshot,
+        Action<string, string>? errorReporter = null)
     {
         ArgumentNullException.ThrowIfNull(frozenDesktopBitmap);
         ArgumentNullException.ThrowIfNull(settings);
@@ -79,6 +81,7 @@ public sealed class CaptureOverlayWindow : Window
         _settings = settings;
         _settingsStore = settingsStore;
         _actionService = actionService;
+        _errorReporter = errorReporter ?? ShowErrorDialog;
 
         State = new CaptureOverlayState(virtualBounds, settings, initialMode);
 
@@ -220,6 +223,81 @@ public sealed class CaptureOverlayWindow : Window
 
     public CaptureOverlayResult Result => State.BuildResult();
 
+    public bool CommitPendingInlineTextIfAny()
+    {
+        if (!State.ActiveTextPosition.HasValue)
+        {
+            return false;
+        }
+
+        bool committed = State.CommitInlineText(_inlineTextBox.Text);
+        _inlineTextBox.Text = string.Empty;
+        return committed;
+    }
+
+    public bool ExecuteCopyScreenshot()
+    {
+        CommitPendingInlineTextIfAny();
+        try
+        {
+            if (State.CopyScreenshot(_frozenDesktopBitmap, _actionService))
+            {
+                Close();
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            RebuildToolbars();
+            RefreshVisualState();
+            _errorReporter("Reticle", $"Unable to copy screenshot: {ex.Message}");
+        }
+
+        return false;
+    }
+
+    public bool ExecuteSaveScreenshot()
+    {
+        CommitPendingInlineTextIfAny();
+        try
+        {
+            if (State.SaveScreenshot(_frozenDesktopBitmap, _actionService))
+            {
+                Close();
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            RebuildToolbars();
+            RefreshVisualState();
+            _errorReporter("Reticle", $"Unable to save screenshot: {ex.Message}");
+        }
+
+        return false;
+    }
+
+    public bool ExecutePrintScreenshot()
+    {
+        CommitPendingInlineTextIfAny();
+        try
+        {
+            if (State.PrintScreenshot(_frozenDesktopBitmap, _actionService))
+            {
+                Close();
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            RebuildToolbars();
+            RefreshVisualState();
+            _errorReporter("Reticle", $"Unable to print screenshot: {ex.Message}");
+        }
+
+        return false;
+    }
+
     private void OnWindowSourceInitialized(object? sender, EventArgs e)
     {
         _hwndSource = PresentationSource.FromVisual(this) as HwndSource;
@@ -297,11 +375,7 @@ public sealed class CaptureOverlayWindow : Window
             return;
         }
 
-        if (State.ActiveTextPosition.HasValue)
-        {
-            State.CommitInlineText(_inlineTextBox.Text);
-            _inlineTextBox.Text = string.Empty;
-        }
+        CommitPendingInlineTextIfAny();
 
         DrawingPoint physicalPoint = DipToPhysicalScreenPoint(e.GetPosition(_rootCanvas));
         State.PointerDown(physicalPoint);
@@ -382,8 +456,7 @@ public sealed class CaptureOverlayWindow : Window
     {
         if (e.Key == Key.Return && (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
         {
-            State.CommitInlineText(_inlineTextBox.Text);
-            _inlineTextBox.Text = string.Empty;
+            CommitPendingInlineTextIfAny();
             RebuildToolbars();
             RefreshVisualState();
             _rootCanvas.Focus();
@@ -402,14 +475,44 @@ public sealed class CaptureOverlayWindow : Window
 
     private void OnWindowPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
+        Key effectiveKey = e.Key == Key.System ? e.SystemKey : e.Key;
+        ModifierKeys modifiers = Keyboard.Modifiers;
+
+        if (modifiers == ModifierKeys.Control
+            && State.Mode == OverlayMode.Screenshot
+            && State.HasSelection)
+        {
+            if (effectiveKey == Key.C
+                && (!State.ActiveTextPosition.HasValue
+                    || !_inlineTextBox.IsKeyboardFocusWithin
+                    || _inlineTextBox.SelectionLength == 0))
+            {
+                e.Handled = true;
+                ExecuteCopyScreenshot();
+                return;
+            }
+
+            if (effectiveKey == Key.S)
+            {
+                e.Handled = true;
+                ExecuteSaveScreenshot();
+                return;
+            }
+
+            if (effectiveKey == Key.P)
+            {
+                e.Handled = true;
+                ExecutePrintScreenshot();
+                return;
+            }
+        }
+
         if (State.ActiveTextPosition.HasValue && _inlineTextBox.IsKeyboardFocusWithin)
         {
             return;
         }
 
-        Key effectiveKey = e.Key == Key.System ? e.SystemKey : e.Key;
         FormsKeys formsKey = (FormsKeys)KeyInterop.VirtualKeyFromKey(effectiveKey);
-        ModifierKeys modifiers = Keyboard.Modifiers;
 
         bool handled = State.HandleKeyDown(
             formsKey,
@@ -422,6 +525,11 @@ public sealed class CaptureOverlayWindow : Window
         if (!handled)
         {
             return;
+        }
+
+        if (!State.ActiveTextPosition.HasValue)
+        {
+            _inlineTextBox.Text = string.Empty;
         }
 
         e.Handled = true;
@@ -446,12 +554,7 @@ public sealed class CaptureOverlayWindow : Window
             State.Mode,
             mode =>
             {
-                if (State.ActiveTextPosition.HasValue)
-                {
-                    State.CommitInlineText(_inlineTextBox.Text);
-                    _inlineTextBox.Text = string.Empty;
-                }
-
+                CommitPendingInlineTextIfAny();
                 State.SetMode(mode);
                 RebuildToolbars();
                 RefreshVisualState();
@@ -464,12 +567,7 @@ public sealed class CaptureOverlayWindow : Window
                 State.Annotations,
                 tool =>
                 {
-                    if (State.ActiveTextPosition.HasValue)
-                    {
-                        State.CommitInlineText(_inlineTextBox.Text);
-                        _inlineTextBox.Text = string.Empty;
-                    }
-
+                    CommitPendingInlineTextIfAny();
                     State.SelectTool(tool);
                     RebuildToolbars();
                     RefreshVisualState();
@@ -492,27 +590,9 @@ public sealed class CaptureOverlayWindow : Window
         {
             _screenshotActionToolbarElement = OverlayToolbarBuilder.BuildScreenshotActionToolbarElement(
                 State.HasSelection,
-                () =>
-                {
-                    if (State.CopyScreenshot(_frozenDesktopBitmap, _actionService))
-                    {
-                        Close();
-                    }
-                },
-                () =>
-                {
-                    if (State.SaveScreenshot(_frozenDesktopBitmap, _actionService))
-                    {
-                        Close();
-                    }
-                },
-                () =>
-                {
-                    if (State.PrintScreenshot(_frozenDesktopBitmap, _actionService))
-                    {
-                        Close();
-                    }
-                },
+                () => ExecuteCopyScreenshot(),
+                () => ExecuteSaveScreenshot(),
+                () => ExecutePrintScreenshot(),
                 () =>
                 {
                     State.SelectFullscreen();
@@ -693,15 +773,17 @@ public sealed class CaptureOverlayWindow : Window
 
     private void PositionToolbars()
     {
+        DrawingRectangle? pillPhysBounds = null;
         if (_modePillElement is not null)
         {
             _modePillElement.Measure(new WpfSize(double.PositiveInfinity, double.PositiveInfinity));
             DrawingSize pillPhysSize = DipSizeToPhysical(_modePillElement.DesiredSize);
-            DrawingRectangle pillPhysBounds = VirtualScreenGeometry.ComputeTopPillBounds(
+            DrawingRectangle computedPillBounds = VirtualScreenGeometry.ComputeTopPillBounds(
                 pillPhysSize,
                 State.VirtualBounds,
                 topMargin: 18);
-            Rect pillDip = PhysicalToCanvasDipRect(pillPhysBounds);
+            pillPhysBounds = computedPillBounds;
+            Rect pillDip = PhysicalToCanvasDipRect(computedPillBounds);
             Canvas.SetLeft(_modePillElement, pillDip.Left);
             Canvas.SetTop(_modePillElement, pillDip.Top);
         }
@@ -742,10 +824,33 @@ public sealed class CaptureOverlayWindow : Window
                     State.VirtualBounds,
                     topMargin: 66);
 
+            if (pillPhysBounds.HasValue && videoBarPhysBounds.IntersectsWith(pillPhysBounds.Value))
+            {
+                const int edgePadding = 6;
+                int minY = State.VirtualBounds.Top + edgePadding;
+                int maxY = Math.Max(minY, State.VirtualBounds.Bottom - edgePadding - videoBarPhysBounds.Height);
+                int shiftedY = Math.Clamp(pillPhysBounds.Value.Bottom + 8, minY, maxY);
+                videoBarPhysBounds = new DrawingRectangle(
+                    videoBarPhysBounds.X,
+                    shiftedY,
+                    videoBarPhysBounds.Width,
+                    videoBarPhysBounds.Height);
+            }
+
             Rect videoDip = PhysicalToCanvasDipRect(videoBarPhysBounds);
             Canvas.SetLeft(_videoActionToolbarElement, videoDip.Left);
             Canvas.SetTop(_videoActionToolbarElement, videoDip.Top);
         }
+    }
+
+    private void ShowErrorDialog(string title, string message)
+    {
+        System.Windows.MessageBox.Show(
+            this,
+            message,
+            title,
+            MessageBoxButton.OK,
+            MessageBoxImage.Warning);
     }
 
     private void UpdateCursorForState()
