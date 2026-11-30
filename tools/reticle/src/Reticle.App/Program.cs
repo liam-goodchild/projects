@@ -1,3 +1,5 @@
+using Reticle.App.Tray;
+
 namespace Reticle.App;
 
 public static class Program
@@ -12,8 +14,32 @@ public static class Program
             System.Windows.Forms.Application.SetHighDpiMode(System.Windows.Forms.HighDpiMode.PerMonitorV2);
             System.Windows.Forms.Application.EnableVisualStyles();
             System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
+            EnsureWpfApplicationInitialized();
+            using TrayApplicationContext context = new();
+            System.Windows.Forms.Application.Run(context);
+            ShutdownWpfApplicationIfInitialized();
             return 0;
         });
+    }
+
+    private static void EnsureWpfApplicationInitialized()
+    {
+        if (System.Windows.Application.Current is null)
+        {
+            _ = new System.Windows.Application
+            {
+                ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown,
+            };
+        }
+    }
+
+    private static void ShutdownWpfApplicationIfInitialized()
+    {
+        System.Windows.Application? current = System.Windows.Application.Current;
+        if (current is not null)
+        {
+            current.Shutdown();
+        }
     }
 
     public static int RunSingleInstance(string mutexName, Func<int> runCallback)
