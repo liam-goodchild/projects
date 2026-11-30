@@ -2,6 +2,7 @@ using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
 using Reticle.App.Overlay;
+using Reticle.App.Recording;
 using Reticle.App.Services;
 using Reticle.App.Windows;
 using Reticle.Core.Capture;
@@ -50,13 +51,16 @@ public sealed class TrayApplicationContext : ApplicationContext
     private readonly TempCaptureStore _tempCaptureStore;
     private readonly IScreenBitmapCapturer _screenCapturer;
     private readonly ScreenshotActionService _actionService;
+    private readonly VideoClipboardService _videoClipboardService;
     private readonly ITrayIconHost _trayHost;
     private readonly GlobalHotkeyService _hotkeyService;
     private readonly Icon _trayIcon;
     private readonly Func<OverlayMode, ReticleSettings, CaptureOverlayResult> _overlayRunner;
     private readonly Func<ReticleSettings, string?, bool> _optionsLauncher;
     private readonly Action _aboutLauncher;
-    private readonly Action<Rectangle, ReticleSettings>? _videoRecordingStarter;
+    private readonly Action<Rectangle, ReticleSettings> _videoRecordingStarter;
+    private readonly Func<RecordingSessionController, RecordingCompletionResult?> _recordingSessionRunner;
+    private readonly Func<RecordingCompletionResult, ReticleSettings, VideoPreviewOutcome> _videoPreviewRunner;
 
     private ReticleSettings _settings;
     private OptionsWindow? _openOptionsWindow;
@@ -86,7 +90,10 @@ public sealed class TrayApplicationContext : ApplicationContext
         Func<OverlayMode, ReticleSettings, CaptureOverlayResult>? overlayRunner = null,
         Func<ReticleSettings, string?, bool>? optionsLauncher = null,
         Action? aboutLauncher = null,
-        Action<Rectangle, ReticleSettings>? videoRecordingStarter = null)
+        Action<Rectangle, ReticleSettings>? videoRecordingStarter = null,
+        VideoClipboardService? videoClipboardService = null,
+        Func<RecordingSessionController, RecordingCompletionResult?>? recordingSessionRunner = null,
+        Func<RecordingCompletionResult, ReticleSettings, VideoPreviewOutcome>? videoPreviewRunner = null)
     {
         ArgumentNullException.ThrowIfNull(settingsStore);
         ArgumentNullException.ThrowIfNull(tempCaptureStore);
@@ -96,12 +103,15 @@ public sealed class TrayApplicationContext : ApplicationContext
         _tempCaptureStore = tempCaptureStore;
         _screenCapturer = screenCapturer;
         _actionService = actionService ?? new ScreenshotActionService(settingsStore);
+        _videoClipboardService = videoClipboardService ?? new VideoClipboardService(settingsStore);
         _trayHost = trayHost ?? new NotifyIconTrayHost();
         _hotkeyService = new GlobalHotkeyService(hotkeyApi);
         _overlayRunner = overlayRunner ?? RunDefaultCaptureOverlay;
         _optionsLauncher = optionsLauncher ?? RunDefaultOptionsDialog;
         _aboutLauncher = aboutLauncher ?? ShowDefaultAboutDialog;
-        _videoRecordingStarter = videoRecordingStarter;
+        _recordingSessionRunner = recordingSessionRunner ?? RunDefaultRecordingSession;
+        _videoPreviewRunner = videoPreviewRunner ?? RunDefaultVideoPreview;
+        _videoRecordingStarter = videoRecordingStarter ?? RunVideoRecordingWorkflow;
 
         _settings = _settingsStore.Load();
         _tempCaptureStore.PurgeExpiredCaptures();
@@ -239,7 +249,7 @@ public sealed class TrayApplicationContext : ApplicationContext
                     if (result.SelectedRegion.HasValue)
                     {
                         Rectangle region = result.SelectedRegion.Value;
-                        _videoRecordingStarter?.Invoke(region, _settings);
+                        _videoRecordingStarter(region, _settings);
                         VideoRecordingRequested?.Invoke(
                             this,
                             new VideoRecordingRequestedEventArgs(region, _settings));
@@ -252,6 +262,60 @@ public sealed class TrayApplicationContext : ApplicationContext
         {
             _isOverlayActive = false;
         }
+    }
+
+    private void RunVideoRecordingWorkflow(Rectangle selectedRegion, ReticleSettings settings)
+    {
+        RecordingCompletionResult? completion;
+        using (RecordingSessionController controller = new(
+            selectedRegion,
+            settings.VideoFps,
+            settings.CaptureCursor,
+            _screenCapturer,
+            _tempCaptureStore))
+        {
+            completion = _recordingSessionRunner(controller);
+        }
+
+        if (completion is null || !File.Exists(completion.OutputPath))
+        {
+            return;
+        }
+
+        VideoPreviewOutcome previewOutcome = _videoPreviewRunner(completion, settings);
+        if (!string.IsNullOrWhiteSpace(previewOutcome.SavedFilePath))
+        {
+            NotifyScreenshotSavedIfEnabled(previewOutcome.SavedFilePath);
+        }
+        else if (previewOutcome.CopiedToClipboard && settings.ShowCopyNotification)
+        {
+            _pendingBalloonKind = PendingBalloonKind.None;
+            _pendingBalloonPayload = null;
+            _trayHost.ShowBalloon(
+                "Reticle",
+                "Video copied to clipboard.",
+                ToolTipIcon.Info);
+        }
+    }
+
+    private RecordingCompletionResult? RunDefaultRecordingSession(RecordingSessionController controller)
+    {
+        Rectangle virtualBounds = _screenCapturer.GetVirtualScreenBounds();
+        RecordingControlBarWindow controlBar = new(controller, virtualBounds, manageBorderWindow: true);
+        controlBar.ShowDialog();
+        return controlBar.CompletionResult;
+    }
+
+    private VideoPreviewOutcome RunDefaultVideoPreview(RecordingCompletionResult completion, ReticleSettings settings)
+    {
+        VideoPreviewWindow preview = new(
+            completion,
+            settings,
+            _settingsStore,
+            _tempCaptureStore,
+            _videoClipboardService);
+        preview.ShowDialog();
+        return preview.BuildOutcome();
     }
 
     private CaptureOverlayResult RunDefaultCaptureOverlay(OverlayMode initialMode, ReticleSettings settings)
