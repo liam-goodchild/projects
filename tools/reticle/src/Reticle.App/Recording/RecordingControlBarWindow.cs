@@ -43,6 +43,7 @@ public sealed class RecordingControlBarWindow : Window
     private readonly DrawingRectangle _virtualBounds;
     private readonly bool _manageBorderWindow;
     private readonly Func<IntPtr, uint, bool> _setDisplayAffinity;
+    private readonly Action<string, string> _errorReporter;
 
     private readonly Border _barContainer;
     private readonly Border _statusDot;
@@ -63,7 +64,8 @@ public sealed class RecordingControlBarWindow : Window
         RecordingSessionController controller,
         DrawingRectangle virtualBounds,
         bool manageBorderWindow = true,
-        Func<IntPtr, uint, bool>? setDisplayAffinity = null)
+        Func<IntPtr, uint, bool>? setDisplayAffinity = null,
+        Action<string, string>? errorReporter = null)
     {
         ArgumentNullException.ThrowIfNull(controller);
         if (virtualBounds.Width <= 0 || virtualBounds.Height <= 0)
@@ -75,6 +77,7 @@ public sealed class RecordingControlBarWindow : Window
         _virtualBounds = virtualBounds;
         _manageBorderWindow = manageBorderWindow;
         _setDisplayAffinity = setDisplayAffinity ?? SetWindowDisplayAffinity;
+        _errorReporter = errorReporter ?? ShowErrorDialog;
 
         Title = "Reticle Recorder";
         WindowStyle = WindowStyle.None;
@@ -180,6 +183,8 @@ public sealed class RecordingControlBarWindow : Window
 
     public RecordingCompletionResult? CompletionResult { get; private set; }
 
+    public string? LastErrorMessage { get; private set; }
+
     public string TimerText => _timerTextBlock.Text;
 
     public bool IsStartEnabled => _startButton.IsEnabled;
@@ -256,20 +261,42 @@ public sealed class RecordingControlBarWindow : Window
             return;
         }
 
-        _controller.Start();
-        _uiTimer.Start();
-        RefreshControls();
+        try
+        {
+            _controller.Start();
+            LastErrorMessage = null;
+            _uiTimer.Start();
+            RefreshControls();
+        }
+        catch (Exception ex)
+        {
+            _uiTimer.Stop();
+            LastErrorMessage = ex.Message;
+            CancelControllerSafe();
+            RefreshControls();
+            _errorReporter("Reticle Recorder", $"Unable to start screen recording: {ex.Message}");
+            _closingFromCommand = true;
+            CloseIfLoaded();
+        }
     }
 
     public void TriggerPauseResume()
     {
-        if (_controller.State == RecordingSessionState.Recording)
+        try
         {
-            _controller.Pause();
+            if (_controller.State == RecordingSessionState.Recording)
+            {
+                _controller.Pause();
+            }
+            else if (_controller.State == RecordingSessionState.Paused)
+            {
+                _controller.Resume();
+            }
         }
-        else if (_controller.State == RecordingSessionState.Paused)
+        catch (Exception ex)
         {
-            _controller.Resume();
+            LastErrorMessage = ex.Message;
+            _errorReporter("Reticle Recorder", $"Unable to update recording state: {ex.Message}");
         }
 
         RefreshControls();
@@ -283,7 +310,19 @@ public sealed class RecordingControlBarWindow : Window
         }
 
         _uiTimer.Stop();
-        CompletionResult = _controller.Stop();
+        try
+        {
+            CompletionResult = _controller.Stop();
+            LastErrorMessage = null;
+        }
+        catch (Exception ex)
+        {
+            CompletionResult = null;
+            LastErrorMessage = ex.Message;
+            CancelControllerSafe();
+            _errorReporter("Reticle Recorder", $"Unable to finalize screen recording: {ex.Message}");
+        }
+
         RefreshControls();
 
         _closingFromCommand = true;
@@ -293,7 +332,7 @@ public sealed class RecordingControlBarWindow : Window
     public void TriggerCancel()
     {
         _uiTimer.Stop();
-        _controller.Cancel();
+        CancelControllerSafe();
         CompletionResult = null;
         RefreshControls();
 
@@ -335,7 +374,7 @@ public sealed class RecordingControlBarWindow : Window
         if (!_closingFromCommand
             && _controller.State is RecordingSessionState.Ready or RecordingSessionState.Recording or RecordingSessionState.Paused)
         {
-            _controller.Cancel();
+            CancelControllerSafe();
         }
 
         if (_borderWindow is not null)
@@ -446,6 +485,27 @@ public sealed class RecordingControlBarWindow : Window
         {
             Close();
         }
+    }
+
+    private void CancelControllerSafe()
+    {
+        try
+        {
+            _controller.Cancel();
+        }
+        catch
+        {
+        }
+    }
+
+    private void ShowErrorDialog(string title, string message)
+    {
+        System.Windows.MessageBox.Show(
+            this,
+            message,
+            title,
+            MessageBoxButton.OK,
+            MessageBoxImage.Error);
     }
 
     private static bool IsDescendantOfButton(DependencyObject? element)

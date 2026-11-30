@@ -64,6 +64,10 @@ public sealed class TrayApplicationContext : ApplicationContext
 
     private ReticleSettings _settings;
     private OptionsWindow? _openOptionsWindow;
+    private CaptureOverlayWindow? _activeOverlayWindow;
+    private RecordingControlBarWindow? _activeRecordingBarWindow;
+    private VideoPreviewWindow? _activeVideoPreviewWindow;
+    private bool _isOptionsOpen;
     private bool _isOverlayActive;
     private PendingBalloonKind _pendingBalloonKind;
     private string? _pendingBalloonPayload;
@@ -155,9 +159,16 @@ public sealed class TrayApplicationContext : ApplicationContext
 
     public void ExecuteInstantFullscreenSave()
     {
-        using Bitmap fullscreenBitmap = _screenCapturer.CaptureVirtualScreen(_settings.CaptureCursor);
-        string savedPath = _actionService.SaveInstant(fullscreenBitmap, _settings);
-        NotifyScreenshotSavedIfEnabled(savedPath);
+        try
+        {
+            using Bitmap fullscreenBitmap = _screenCapturer.CaptureVirtualScreen(_settings.CaptureCursor);
+            string savedPath = _actionService.SaveInstant(fullscreenBitmap, _settings);
+            NotifyScreenshotSavedIfEnabled(savedPath);
+        }
+        catch (Exception ex)
+        {
+            ShowErrorBalloon($"Unable to save fullscreen screenshot: {ex.Message}");
+        }
     }
 
     public void ExecuteHotkeyAction(HotkeyAction action)
@@ -180,9 +191,36 @@ public sealed class TrayApplicationContext : ApplicationContext
 
     public void OpenOptions(string? conflictWarning = null)
     {
-        if (_optionsLauncher(_settings, conflictWarning))
+        if (_isOptionsOpen)
         {
-            _settings = _settingsStore.Load();
+            if (_openOptionsWindow is { IsDisposed: false })
+            {
+                if (!string.IsNullOrWhiteSpace(conflictWarning))
+                {
+                    _openOptionsWindow.SelectedTab = OptionsTab.Hotkeys;
+                }
+
+                _openOptionsWindow.Activate();
+            }
+
+            return;
+        }
+
+        _isOptionsOpen = true;
+        _hotkeyService.UnregisterAll();
+        bool saved = false;
+        try
+        {
+            saved = _optionsLauncher(_settings, conflictWarning);
+        }
+        finally
+        {
+            _isOptionsOpen = false;
+            if (saved)
+            {
+                _settings = _settingsStore.Load();
+            }
+
             ApplyHotkeysAndWarnOnConflict();
         }
     }
@@ -195,6 +233,7 @@ public sealed class TrayApplicationContext : ApplicationContext
     public void ExitApplication()
     {
         _hotkeyService.UnregisterAll();
+        CloseOpenWindows();
         _trayHost.Visible = false;
         ExitThread();
     }
@@ -258,6 +297,10 @@ public sealed class TrayApplicationContext : ApplicationContext
                     break;
             }
         }
+        catch (Exception ex)
+        {
+            ShowErrorBalloon($"Capture failed: {ex.Message}");
+        }
         finally
         {
             _isOverlayActive = false;
@@ -266,35 +309,42 @@ public sealed class TrayApplicationContext : ApplicationContext
 
     private void RunVideoRecordingWorkflow(Rectangle selectedRegion, ReticleSettings settings)
     {
-        RecordingCompletionResult? completion;
-        using (RecordingSessionController controller = new(
-            selectedRegion,
-            settings.VideoFps,
-            settings.CaptureCursor,
-            _screenCapturer,
-            _tempCaptureStore))
+        try
         {
-            completion = _recordingSessionRunner(controller);
-        }
+            RecordingCompletionResult? completion;
+            using (RecordingSessionController controller = new(
+                selectedRegion,
+                settings.VideoFps,
+                settings.CaptureCursor,
+                _screenCapturer,
+                _tempCaptureStore))
+            {
+                completion = _recordingSessionRunner(controller);
+            }
 
-        if (completion is null || !File.Exists(completion.OutputPath))
-        {
-            return;
-        }
+            if (completion is null || !File.Exists(completion.OutputPath))
+            {
+                return;
+            }
 
-        VideoPreviewOutcome previewOutcome = _videoPreviewRunner(completion, settings);
-        if (!string.IsNullOrWhiteSpace(previewOutcome.SavedFilePath))
-        {
-            NotifyScreenshotSavedIfEnabled(previewOutcome.SavedFilePath);
+            VideoPreviewOutcome previewOutcome = _videoPreviewRunner(completion, settings);
+            if (!string.IsNullOrWhiteSpace(previewOutcome.SavedFilePath))
+            {
+                NotifyScreenshotSavedIfEnabled(previewOutcome.SavedFilePath);
+            }
+            else if (previewOutcome.CopiedToClipboard && settings.ShowCopyNotification)
+            {
+                _pendingBalloonKind = PendingBalloonKind.None;
+                _pendingBalloonPayload = null;
+                _trayHost.ShowBalloon(
+                    "Reticle",
+                    "Video copied to clipboard.",
+                    ToolTipIcon.Info);
+            }
         }
-        else if (previewOutcome.CopiedToClipboard && settings.ShowCopyNotification)
+        catch (Exception ex)
         {
-            _pendingBalloonKind = PendingBalloonKind.None;
-            _pendingBalloonPayload = null;
-            _trayHost.ShowBalloon(
-                "Reticle",
-                "Video copied to clipboard.",
-                ToolTipIcon.Info);
+            ShowErrorBalloon($"Screen recording failed: {ex.Message}");
         }
     }
 
@@ -302,8 +352,16 @@ public sealed class TrayApplicationContext : ApplicationContext
     {
         Rectangle virtualBounds = _screenCapturer.GetVirtualScreenBounds();
         RecordingControlBarWindow controlBar = new(controller, virtualBounds, manageBorderWindow: true);
-        controlBar.ShowDialog();
-        return controlBar.CompletionResult;
+        _activeRecordingBarWindow = controlBar;
+        try
+        {
+            controlBar.ShowDialog();
+            return controlBar.CompletionResult;
+        }
+        finally
+        {
+            _activeRecordingBarWindow = null;
+        }
     }
 
     private VideoPreviewOutcome RunDefaultVideoPreview(RecordingCompletionResult completion, ReticleSettings settings)
@@ -314,8 +372,16 @@ public sealed class TrayApplicationContext : ApplicationContext
             _settingsStore,
             _tempCaptureStore,
             _videoClipboardService);
-        preview.ShowDialog();
-        return preview.BuildOutcome();
+        _activeVideoPreviewWindow = preview;
+        try
+        {
+            preview.ShowDialog();
+            return preview.BuildOutcome();
+        }
+        finally
+        {
+            _activeVideoPreviewWindow = null;
+        }
     }
 
     private CaptureOverlayResult RunDefaultCaptureOverlay(OverlayMode initialMode, ReticleSettings settings)
@@ -329,8 +395,16 @@ public sealed class TrayApplicationContext : ApplicationContext
             _settingsStore,
             _actionService,
             initialMode);
-        overlay.ShowDialog();
-        return overlay.Result;
+        _activeOverlayWindow = overlay;
+        try
+        {
+            overlay.ShowDialog();
+            return overlay.Result;
+        }
+        finally
+        {
+            _activeOverlayWindow = null;
+        }
     }
 
     private bool RunDefaultOptionsDialog(ReticleSettings settings, string? conflictWarning)
@@ -426,8 +500,78 @@ public sealed class TrayApplicationContext : ApplicationContext
                 break;
 
             case PendingBalloonKind.RevealSavedFile:
-                _actionService.RevealInExplorer(payload);
+                try
+                {
+                    _actionService.RevealInExplorer(payload);
+                }
+                catch (Exception ex)
+                {
+                    ShowErrorBalloon($"Unable to open Explorer: {ex.Message}");
+                }
+
                 break;
+        }
+    }
+
+    private void ShowErrorBalloon(string message)
+    {
+        _pendingBalloonKind = PendingBalloonKind.None;
+        _pendingBalloonPayload = null;
+        _trayHost.ShowBalloon("Reticle Error", message, ToolTipIcon.Error);
+    }
+
+    private void CloseOpenWindows()
+    {
+        CloseFormQuietly(_openOptionsWindow);
+        CloseWpfWindowQuietly(_activeOverlayWindow);
+        CloseWpfWindowQuietly(_activeRecordingBarWindow);
+        CloseWpfWindowQuietly(_activeVideoPreviewWindow);
+
+        if (System.Windows.Application.Current is { } app && app.Dispatcher.CheckAccess())
+        {
+            System.Windows.Window[] windows = app.Windows.Cast<System.Windows.Window>().ToArray();
+            foreach (System.Windows.Window window in windows)
+            {
+                if (window is CaptureOverlayWindow
+                    or RecordingControlBarWindow
+                    or RecordingBorderWindow
+                    or VideoPreviewWindow)
+                {
+                    CloseWpfWindowQuietly(window);
+                }
+            }
+        }
+    }
+
+    private static void CloseFormQuietly(Form? form)
+    {
+        if (form is null || form.IsDisposed)
+        {
+            return;
+        }
+
+        try
+        {
+            form.Close();
+        }
+        catch
+        {
+        }
+    }
+
+    private static void CloseWpfWindowQuietly(System.Windows.Window? window)
+    {
+        if (window is null)
+        {
+            return;
+        }
+
+        try
+        {
+            window.Close();
+        }
+        catch
+        {
         }
     }
 

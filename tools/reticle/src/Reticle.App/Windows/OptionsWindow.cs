@@ -20,6 +20,7 @@ public sealed class OptionsWindow : Form
 
     private readonly ReticleSettings _targetSettings;
     private readonly SettingsStore _settingsStore;
+    private readonly Font _dialogFont;
 
     private readonly TabControl _tabControl;
     private readonly Label _conflictBannerLabel;
@@ -61,7 +62,8 @@ public sealed class OptionsWindow : Form
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(490, 390);
-        Font = new Font("Segoe UI", 9.5f, FontStyle.Regular, GraphicsUnit.Point);
+        _dialogFont = new Font("Segoe UI", 9.5f, FontStyle.Regular, GraphicsUnit.Point);
+        Font = _dialogFont;
 
         _conflictBannerLabel = new Label
         {
@@ -493,11 +495,34 @@ public sealed class OptionsWindow : Form
             CaptureHotkeyKeystroke(action, e.KeyData, winDown);
         };
 
+        textBox.KeyUp += (_, e) =>
+        {
+            if (e.KeyCode != Keys.PrintScreen)
+            {
+                return;
+            }
+
+            e.Handled = true;
+            bool winDown = (GetAsyncKeyState(VkLWin) & 0x8000) != 0
+                || (GetAsyncKeyState(VkRWin) & 0x8000) != 0;
+            CaptureHotkeyKeystroke(action, e.KeyData, winDown);
+        };
+
         textBox.TextChanged += (_, _) => ValidateCurrentInputs();
 
         parent.Controls.Add(checkBox);
         parent.Controls.Add(textBox);
         return (checkBox, textBox);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _dialogFont.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 
     [DllImport("user32.dll")]

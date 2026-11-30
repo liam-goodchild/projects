@@ -1,6 +1,8 @@
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Reticle.App.Overlay;
+using Reticle.App.Recording;
 using Reticle.App.Services;
 using Reticle.App.Tray;
 using Reticle.App.Windows;
@@ -212,6 +214,169 @@ public sealed class OptionsValidationTests : IDisposable
         });
     }
 
+    [Fact]
+    public void OpenOptions_SuspendsGlobalHotkeysPreventsReentrancyAndRestoresBindingsOnCancel()
+    {
+        RunOnStaThread(() =>
+        {
+            string settingsPath = Path.Combine(_tempDir, "suspend_settings.json");
+            string capturesDir = Path.Combine(_tempDir, "SuspendCaptures");
+            SettingsStore settingsStore = new(settingsPath, new FakeStartupRegistrar(), () => @"C:\Portable\Reticle.exe");
+            settingsStore.Save(new ReticleSettings());
+
+            FakeTrayIconHost trayHost = new();
+            FakeWin32HotkeyApi hotkeyApi = new();
+            int launcherInvocations = 0;
+            int activeHotkeysWhileOpen = -1;
+
+            TrayApplicationContext? contextRef = null;
+            using TrayApplicationContext context = new(
+                settingsStore,
+                new TempCaptureStore(capturesDir),
+                new FakeScreenCapturer(new Rectangle(0, 0, 640, 480)),
+                new ScreenshotActionService(settingsStore, new FakeScreenshotPlatform()),
+                trayHost,
+                hotkeyApi,
+                optionsLauncher: (_, _) =>
+                {
+                    launcherInvocations++;
+                    activeHotkeysWhileOpen = hotkeyApi.ActiveRegistrations.Count;
+                    contextRef!.OpenOptions("Re-entrant call");
+                    return false;
+                });
+            contextRef = context;
+
+            Assert.Equal(2, hotkeyApi.ActiveRegistrations.Count);
+
+            context.OpenOptions();
+
+            Assert.Equal(1, launcherInvocations);
+            Assert.Equal(0, activeHotkeysWhileOpen);
+            Assert.Equal(2, hotkeyApi.ActiveRegistrations.Count);
+        });
+    }
+
+    [Fact]
+    public void OptionsWindow_CapturesPrintScreenOnKeyUpMessage()
+    {
+        RunOnStaThread(() =>
+        {
+            const int wmKeyUp = 0x0101;
+            string settingsPath = Path.Combine(_tempDir, "prtsc_settings.json");
+            SettingsStore store = new(settingsPath, new FakeStartupRegistrar(), () => @"C:\Portable\Reticle.exe");
+            ReticleSettings initial = new();
+
+            using OptionsWindow dialog = new(initial, store, initialTab: OptionsTab.Hotkeys);
+            _ = dialog.Handle;
+
+            TabControl tabs = dialog.Controls.OfType<TabControl>().Single();
+            TabPage hotkeysPage = tabs.TabPages[1];
+            _ = hotkeysPage.Handle;
+            TextBox screenshotBox = hotkeysPage.Controls.OfType<TextBox>().First();
+            _ = screenshotBox.Handle;
+
+            screenshotBox.Text = "F12";
+            SendMessageW(screenshotBox.Handle, wmKeyUp, (IntPtr)Keys.PrintScreen, IntPtr.Zero);
+
+            Assert.Equal("PrintScreen", screenshotBox.Text);
+        });
+    }
+
+    [Fact]
+    public void TrayApplicationContext_GuardsRuntimeCaptureFailuresAndClosesOpenWpfWindowsOnExit()
+    {
+        RunOnStaThread(() =>
+        {
+            string settingsPath = Path.Combine(_tempDir, "guard_settings.json");
+            string capturesDir = Path.Combine(_tempDir, "GuardCaptures");
+            Directory.CreateDirectory(capturesDir);
+            SettingsStore settingsStore = new(settingsPath, new FakeStartupRegistrar(), () => @"C:\Portable\Reticle.exe");
+            settingsStore.Save(new ReticleSettings());
+
+            FakeScreenCapturer capturer = new(new Rectangle(0, 0, 640, 480))
+            {
+                ThrowOnCapture = true,
+            };
+            FakeTrayIconHost trayHost = new();
+            FakeWin32HotkeyApi hotkeyApi = new();
+
+            using TrayApplicationContext context = new(
+                settingsStore,
+                new TempCaptureStore(capturesDir),
+                capturer,
+                new ScreenshotActionService(settingsStore, new FakeScreenshotPlatform()),
+                trayHost,
+                hotkeyApi,
+                overlayRunner: (mode, _) => new CaptureOverlayResult(
+                    OverlayOutcome.StartVideoRecording,
+                    mode,
+                    new Rectangle(0, 0, 160, 120),
+                    false),
+                recordingSessionRunner: _ => throw new ExternalException("MF_E_INVALIDMEDIATYPE"));
+
+            Exception? instantSaveEx = Record.Exception(() => context.ExecuteInstantFullscreenSave());
+            Assert.Null(instantSaveEx);
+            Assert.Equal(ToolTipIcon.Error, trayHost.LastBalloonIcon);
+
+            capturer.ThrowOnCapture = false;
+            Exception? recordEx = Record.Exception(() => context.StartVideoCapture());
+            Assert.Null(recordEx);
+            Assert.Equal(ToolTipIcon.Error, trayHost.LastBalloonIcon);
+
+            string dummyMp4 = Path.Combine(capturesDir, "dummy.mp4");
+            File.WriteAllBytes(dummyMp4, [0, 0, 0, 24]);
+
+            List<string> previewErrors = [];
+            VideoPreviewWindow openPreview = new(
+                new RecordingCompletionResult(dummyMp4, 5, TimeSpan.FromSeconds(1), new Rectangle(0, 0, 160, 120)),
+                new ReticleSettings(),
+                settingsStore,
+                new TempCaptureStore(capturesDir),
+                new VideoClipboardService(settingsStore, new ThrowingVideoClipboardPlatform()),
+                enableMediaElementLoad: false,
+                errorReporter: (_, msg) => previewErrors.Add(msg))
+            {
+                Opacity = 0,
+                ShowActivated = false,
+            };
+            openPreview.Show();
+            Assert.True(openPreview.IsVisible);
+
+            Assert.Null(Record.Exception(() => openPreview.TriggerCopyToClipboard()));
+            Assert.False(openPreview.WasCopiedToClipboard);
+            Assert.NotNull(openPreview.LastErrorMessage);
+            Assert.Null(openPreview.TriggerSaveAs());
+            Assert.Equal(2, previewErrors.Count);
+
+            List<string> recorderErrors = [];
+            using RecordingSessionController oversizedController = new(
+                new Rectangle(0, 0, 16384, 16384),
+                fps: 30,
+                captureCursor: false,
+                new FakeScreenCapturer(new Rectangle(0, 0, 16384, 16384)),
+                new TempCaptureStore(capturesDir));
+            RecordingControlBarWindow controlBar = new(
+                oversizedController,
+                new Rectangle(0, 0, 16384, 16384),
+                manageBorderWindow: false,
+                setDisplayAffinity: (_, _) => true,
+                errorReporter: (_, msg) => recorderErrors.Add(msg));
+            try
+            {
+                Assert.Null(Record.Exception(() => controlBar.TriggerStart()));
+                Assert.Single(recorderErrors);
+                Assert.NotNull(controlBar.LastErrorMessage);
+            }
+            finally
+            {
+                controlBar.Close();
+            }
+
+            context.ExitApplication();
+            Assert.False(openPreview.IsVisible);
+        });
+    }
+
     public void Dispose()
     {
         try
@@ -228,27 +393,11 @@ public sealed class OptionsValidationTests : IDisposable
 
     private static void RunOnStaThread(Action action)
     {
-        Exception? captured = null;
-        Thread thread = new(() =>
-        {
-            try
-            {
-                action();
-            }
-            catch (Exception ex)
-            {
-                captured = ex;
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-
-        if (captured is not null)
-        {
-            throw new InvalidOperationException("STA tray/options test failed.", captured);
-        }
+        StaTestRunner.Run(action);
     }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessageW(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
     private sealed class FakeStartupRegistrar : IStartupRegistrar
     {
@@ -271,10 +420,17 @@ public sealed class OptionsValidationTests : IDisposable
             _bounds = bounds;
         }
 
+        public bool ThrowOnCapture { get; set; }
+
         public Rectangle GetVirtualScreenBounds() => _bounds;
 
         public Bitmap CaptureVirtualScreen(bool captureCursor = false)
         {
+            if (ThrowOnCapture)
+            {
+                throw new InvalidOperationException("Simulated desktop DC failure.");
+            }
+
             return CaptureRegion(_bounds, captureCursor);
         }
 
@@ -333,6 +489,8 @@ public sealed class OptionsValidationTests : IDisposable
 
         public string? LastBalloonText { get; private set; }
 
+        public ToolTipIcon LastBalloonIcon { get; private set; }
+
         public IReadOnlyList<string> MenuItemLabels => _labels;
 
         public void Configure(Icon icon, string tooltip, IReadOnlyList<(string Label, Action? OnClick)> menuItems)
@@ -358,6 +516,7 @@ public sealed class OptionsValidationTests : IDisposable
             BalloonCount++;
             LastBalloonTitle = title;
             LastBalloonText = message;
+            LastBalloonIcon = icon;
         }
 
         public void SimulateMouseClick(MouseButtons button)
@@ -401,6 +560,19 @@ public sealed class OptionsValidationTests : IDisposable
         public bool UnregisterHotKey(IntPtr hWnd, int id)
         {
             return ActiveRegistrations.Remove(id);
+        }
+    }
+
+    private sealed class ThrowingVideoClipboardPlatform : IVideoClipboardPlatform
+    {
+        public void SetClipboardDataObject(System.Windows.IDataObject dataObject)
+        {
+            throw new COMException("Simulated CLIPBRD_E_CANT_OPEN.", unchecked((int)0x800401D0));
+        }
+
+        public string? PromptSaveMp4File(string initialDirectory, string defaultFileName)
+        {
+            throw new IOException("Simulated save dialog I/O error.");
         }
     }
 }

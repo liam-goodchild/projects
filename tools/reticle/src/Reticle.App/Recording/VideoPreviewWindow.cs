@@ -30,11 +30,13 @@ public sealed class VideoPreviewWindow : Window
     private static readonly SolidColorBrush TextPrimary = CreateFrozenBrush(244, 246, 250, 255);
     private static readonly SolidColorBrush TextSecondary = CreateFrozenBrush(156, 163, 175, 255);
     private static readonly SolidColorBrush StatusSuccess = CreateFrozenBrush(52, 211, 153, 255);
+    private static readonly SolidColorBrush StatusError = CreateFrozenBrush(248, 113, 113, 255);
 
     private readonly ReticleSettings _settings;
     private readonly TempCaptureStore _tempCaptureStore;
     private readonly VideoClipboardService _clipboardService;
     private readonly bool _enableMediaElementLoad;
+    private readonly Action<string, string> _errorReporter;
 
     private readonly MediaElement _mediaElement;
     private readonly WpfButton _playPauseButton;
@@ -55,7 +57,8 @@ public sealed class VideoPreviewWindow : Window
         SettingsStore settingsStore,
         TempCaptureStore? tempCaptureStore = null,
         VideoClipboardService? clipboardService = null,
-        bool enableMediaElementLoad = true)
+        bool enableMediaElementLoad = true,
+        Action<string, string>? errorReporter = null)
     {
         ArgumentNullException.ThrowIfNull(completion);
         ArgumentNullException.ThrowIfNull(settings);
@@ -76,6 +79,7 @@ public sealed class VideoPreviewWindow : Window
         _tempCaptureStore = tempCaptureStore ?? new TempCaptureStore();
         _clipboardService = clipboardService ?? new VideoClipboardService(settingsStore);
         _enableMediaElementLoad = enableMediaElementLoad;
+        _errorReporter = errorReporter ?? ShowErrorDialog;
         _totalDuration = completion.Duration > TimeSpan.Zero ? completion.Duration : TimeSpan.FromSeconds(1);
 
         Title = $"Reticle Recording Preview - {Path.GetFileName(VideoFilePath)}";
@@ -245,6 +249,8 @@ public sealed class VideoPreviewWindow : Window
 
     public string? LastSavedFilePath { get; private set; }
 
+    public string? LastErrorMessage { get; private set; }
+
     public string MetadataSummary => _metadataText.Text;
 
     public string PositionSummary => _positionText.Text;
@@ -292,23 +298,46 @@ public sealed class VideoPreviewWindow : Window
 
     public void TriggerCopyToClipboard()
     {
-        _clipboardService.CopyVideoFileToClipboard(VideoFilePath);
-        WasCopiedToClipboard = true;
-        _statusText.Text = "Copied MP4 file to clipboard (ready to paste).";
-        _statusText.Foreground = StatusSuccess;
+        try
+        {
+            _clipboardService.CopyVideoFileToClipboard(VideoFilePath);
+            WasCopiedToClipboard = true;
+            LastErrorMessage = null;
+            _statusText.Text = "Copied MP4 file to clipboard (ready to paste).";
+            _statusText.Foreground = StatusSuccess;
+        }
+        catch (Exception ex)
+        {
+            LastErrorMessage = ex.Message;
+            _statusText.Text = $"Clipboard copy failed: {ex.Message}";
+            _statusText.Foreground = StatusError;
+            _errorReporter("Reticle Preview", $"Unable to copy video to clipboard: {ex.Message}");
+        }
     }
 
     public string? TriggerSaveAs()
     {
-        string? saved = _clipboardService.SaveVideoWithDialog(VideoFilePath, _settings, _tempCaptureStore);
-        if (!string.IsNullOrWhiteSpace(saved))
+        try
         {
-            LastSavedFilePath = saved;
-            _statusText.Text = $"Saved to {Path.GetFileName(saved)}";
-            _statusText.Foreground = StatusSuccess;
-        }
+            string? saved = _clipboardService.SaveVideoWithDialog(VideoFilePath, _settings, _tempCaptureStore);
+            if (!string.IsNullOrWhiteSpace(saved))
+            {
+                LastSavedFilePath = saved;
+                LastErrorMessage = null;
+                _statusText.Text = $"Saved to {Path.GetFileName(saved)}";
+                _statusText.Foreground = StatusSuccess;
+            }
 
-        return saved;
+            return saved;
+        }
+        catch (Exception ex)
+        {
+            LastErrorMessage = ex.Message;
+            _statusText.Text = $"Save failed: {ex.Message}";
+            _statusText.Foreground = StatusError;
+            _errorReporter("Reticle Preview", $"Unable to save video: {ex.Message}");
+            return null;
+        }
     }
 
     private void OnWindowLoaded(object sender, RoutedEventArgs e)
@@ -318,10 +347,19 @@ public sealed class VideoPreviewWindow : Window
             return;
         }
 
-        _mediaElement.Source = new Uri(VideoFilePath, UriKind.Absolute);
-        _mediaElement.Play();
-        _mediaElement.Pause();
-        _mediaElement.Position = TimeSpan.Zero;
+        try
+        {
+            _mediaElement.Source = new Uri(VideoFilePath, UriKind.Absolute);
+            _mediaElement.Play();
+            _mediaElement.Pause();
+            _mediaElement.Position = TimeSpan.Zero;
+        }
+        catch (Exception ex)
+        {
+            LastErrorMessage = ex.Message;
+            _statusText.Text = $"Video playback unavailable: {ex.Message}";
+            _statusText.Foreground = StatusError;
+        }
     }
 
     private void OnWindowClosed(object? sender, EventArgs e)
@@ -458,6 +496,16 @@ public sealed class VideoPreviewWindow : Window
         string left = RecordingSessionController.FormatElapsed(current);
         string right = RecordingSessionController.FormatElapsed(_totalDuration);
         _positionText.Text = $"{left} / {right}";
+    }
+
+    private void ShowErrorDialog(string title, string message)
+    {
+        System.Windows.MessageBox.Show(
+            this,
+            message,
+            title,
+            MessageBoxButton.OK,
+            MessageBoxImage.Warning);
     }
 
     private static WpfButton CreateButton(
