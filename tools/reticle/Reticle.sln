@@ -11,6 +11,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{59500E10
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Reticle.Tests", "tests\Reticle.Tests\Reticle.Tests.csproj", "{5DCD488F-87FE-49F2-9B55-A720D3BDF747}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Reticle.App", "src\Reticle.App\Reticle.App.csproj", "{0FBB96E0-4AE0-4055-93CE-932230D2DABC}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -28,9 +30,14 @@ Global
 		{5DCD488F-87FE-49F2-9B55-A720D3BDF747}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{5DCD488F-87FE-49F2-9B55-A720D3BDF747}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{5DCD488F-87FE-49F2-9B55-A720D3BDF747}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0FBB96E0-4AE0-4055-93CE-932230D2DABC}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0FBB96E0-4AE0-4055-93CE-932230D2DABC}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0FBB96E0-4AE0-4055-93CE-932230D2DABC}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0FBB96E0-4AE0-4055-93CE-932230D2DABC}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{D32EF940-C102-45EC-829E-B17BB4BC2624} = {F9F4DB92-1937-48CA-820C-80469C09326A}
 		{5DCD488F-87FE-49F2-9B55-A720D3BDF747} = {59500E10-BEC9-4DAC-B080-6EB69886428D}
+		{0FBB96E0-4AE0-4055-93CE-932230D2DABC} = {F9F4DB92-1937-48CA-820C-80469C09326A}
 	EndGlobalSection
 EndGlobal

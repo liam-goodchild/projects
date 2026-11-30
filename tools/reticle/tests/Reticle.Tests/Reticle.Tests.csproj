@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Reticle.App\Reticle.App.csproj" />
     <ProjectReference Include="..\..\src\Reticle.Core\Reticle.Core.csproj" />
   </ItemGroup>
 
