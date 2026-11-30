@@ -1,0 +1,325 @@
+using System.Drawing;
+using System.Windows.Forms;
+using Reticle.App.Overlay;
+using Reticle.App.Services;
+using Reticle.Core.Annotations;
+using Reticle.Core.Capture;
+using Reticle.Core.Config;
+using Reticle.Core.Export;
+using Xunit;
+
+namespace Reticle.Tests.Overlay;
+
+public sealed class CaptureOverlayStateTests : IDisposable
+{
+    private static readonly Rectangle MultiMonitorBounds = new(-1920, -120, 3840, 1200);
+    private readonly string _tempDir;
+
+    public CaptureOverlayStateTests()
+    {
+        _tempDir = Path.Combine(Path.GetTempPath(), $"Reticle.OverlayTests.{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_tempDir);
+    }
+
+    [Fact]
+    public void Initialization_RestoresSavedSelectionOnlyWhenKeepSelectionEnabled()
+    {
+        ReticleSettings withoutKeep = new()
+        {
+            KeepSelection = false,
+            LastSelection = new SavedSelectionBounds(100, 150, 400, 300),
+        };
+
+        CaptureOverlayState freshState = new(MultiMonitorBounds, withoutKeep);
+        Assert.False(freshState.HasSelection);
+        Assert.Null(freshState.Selection);
+        Assert.Equal(OverlayMode.Screenshot, freshState.Mode);
+        Assert.Equal(string.Empty, freshState.DimensionBadgeText);
+
+        ReticleSettings withKeep = new()
+        {
+            KeepSelection = true,
+            LastSelection = new SavedSelectionBounds(1700, 950, 400, 300),
+        };
+
+        CaptureOverlayState restoredState = new(MultiMonitorBounds, withKeep);
+        Assert.True(restoredState.HasSelection);
+        Assert.Equal(new Rectangle(1520, 780, 400, 300), restoredState.Selection);
+        Assert.Equal("400 \u00D7 300", restoredState.DimensionBadgeText);
+    }
+
+    [Fact]
+    public void DragMoveAndResizeSelection_OperateInPhysicalVirtualCoordinatesAndPersistKeepSelection()
+    {
+        ReticleSettings settings = new()
+        {
+            KeepSelection = true,
+        };
+
+        CaptureOverlayState state = new(MultiMonitorBounds, settings);
+
+        state.PointerDown(new Point(-500, 100));
+        Assert.True(state.IsInteractingWithSelection);
+        state.PointerMove(new Point(-100, 350));
+        Assert.Equal(new Rectangle(-500, 100, 400, 250), state.Selection);
+        Assert.Equal("400 \u00D7 250", state.DimensionBadgeText);
+        state.PointerUp(new Point(-100, 350));
+
+        Assert.False(state.IsInteractingWithSelection);
+        Assert.Equal(new SavedSelectionBounds(-500, 100, 400, 250), settings.LastSelection);
+
+        state.PointerDown(new Point(-300, 200));
+        state.PointerMove(new Point(-200, 240));
+        state.PointerUp(new Point(-200, 240));
+        Assert.Equal(new Rectangle(-400, 140, 400, 250), state.Selection);
+        Assert.Equal(new SavedSelectionBounds(-400, 140, 400, 250), settings.LastSelection);
+
+        state.PointerDown(new Point(0, 390));
+        state.PointerMove(new Point(80, 430));
+        state.PointerUp(new Point(80, 430));
+        Assert.Equal(new Rectangle(-400, 140, 480, 290), state.Selection);
+        Assert.Equal("480 \u00D7 290", state.DimensionBadgeText);
+        Assert.Equal(new SavedSelectionBounds(-400, 140, 480, 290), settings.LastSelection);
+    }
+
+    [Fact]
+    public void ModeToggle_SwitchesBetweenFrozenScreenshotAndLiveVideoPreservingSelectionAndConfirmingVideoRegion()
+    {
+        ReticleSettings settings = new();
+        CaptureOverlayState state = new(MultiMonitorBounds, settings);
+
+        state.PointerDown(new Point(200, 150));
+        state.PointerMove(new Point(840, 630));
+        state.PointerUp(new Point(840, 630));
+
+        Assert.True(state.ShowFrozenDesktop);
+        Assert.True(state.ShowAnnotationToolbar);
+        Assert.True(state.ShowScreenshotActionToolbar);
+        Assert.False(state.ShowVideoActionToolbar);
+
+        state.SelectTool(AnnotationTool.Pen);
+        state.PointerDown(new Point(250, 200));
+        state.PointerMove(new Point(320, 260));
+
+        state.SetMode(OverlayMode.Video);
+
+        Assert.Equal(OverlayMode.Video, state.Mode);
+        Assert.False(state.ShowFrozenDesktop);
+        Assert.False(state.ShowAnnotationToolbar);
+        Assert.False(state.ShowScreenshotActionToolbar);
+        Assert.True(state.ShowVideoActionToolbar);
+        Assert.False(state.Annotations.IsDrawing);
+        Assert.Equal(new Rectangle(200, 150, 640, 480), state.Selection);
+
+        Assert.True(state.ConfirmVideoSelection());
+        CaptureOverlayResult regionResult = state.BuildResult();
+        Assert.Equal(OverlayOutcome.StartVideoRecording, regionResult.Outcome);
+        Assert.Equal(OverlayMode.Video, regionResult.Mode);
+        Assert.Equal(new Rectangle(200, 150, 640, 480), regionResult.SelectedRegion);
+        Assert.False(regionResult.IsFullscreen);
+
+        CaptureOverlayState fullscreenVideoState = new(MultiMonitorBounds, settings, OverlayMode.Video);
+        Assert.True(fullscreenVideoState.ConfirmVideoFullscreen());
+        CaptureOverlayResult fullscreenResult = fullscreenVideoState.BuildResult();
+        Assert.Equal(OverlayOutcome.StartVideoRecording, fullscreenResult.Outcome);
+        Assert.Equal(MultiMonitorBounds, fullscreenResult.SelectedRegion);
+        Assert.True(fullscreenResult.IsFullscreen);
+    }
+
+    [Fact]
+    public void AnnotationsInlineTextWheelColorAndKeyboardShortcuts_ExecuteExpectedActions()
+    {
+        string settingsPath = Path.Combine(_tempDir, "settings.json");
+        SettingsStore store = new(settingsPath, startupRegistrar: null);
+        ReticleSettings settings = new();
+        FakePlatform platform = new()
+        {
+            NextSaveResult = new SaveDialogSelection(
+                Path.Combine(_tempDir, "saved_overlay.png"),
+                ScreenshotImageFormat.Png),
+            PrintResult = true,
+        };
+        ScreenshotActionService actionService = new(store, platform);
+
+        using Bitmap desktop = new(MultiMonitorBounds.Width, MultiMonitorBounds.Height);
+        using (Graphics g = Graphics.FromImage(desktop))
+        {
+            g.Clear(Color.FromArgb(255, 30, 45, 70));
+        }
+
+        CaptureOverlayState state = new(MultiMonitorBounds, settings);
+
+        Assert.True(state.HandleKeyDown(Keys.A, control: true, shift: false, alt: false, desktop, actionService));
+        Assert.Equal(MultiMonitorBounds, state.Selection);
+
+        state.SetSelection(new Rectangle(100, 100, 300, 200));
+        Color pickedColor = Color.FromArgb(255, 12, 220, 140);
+        state.SetAnnotationColor(pickedColor);
+        Assert.Equal(pickedColor.ToArgb(), settings.LastAnnotationColorArgb);
+
+        state.SelectTool(AnnotationTool.Rectangle);
+        state.HandleMouseWheel(240);
+        Assert.True(state.Annotations.StrokeWidth > AnnotationSession.DefaultStrokeWidth);
+
+        state.PointerDown(new Point(120, 120));
+        state.PointerMove(new Point(220, 190));
+        state.PointerUp(new Point(220, 190));
+        Assert.Single(state.Annotations.Items);
+
+        state.SelectTool(AnnotationTool.Text);
+        state.PointerDown(new Point(140, 150));
+        Assert.Equal(new Point(140, 150), state.ActiveTextPosition);
+        Assert.True(state.CommitInlineText("Overlay Label"));
+        Assert.Null(state.ActiveTextPosition);
+        Assert.Equal(2, state.Annotations.Items.Count);
+
+        Assert.True(state.HandleKeyDown(Keys.Z, control: true, shift: false, alt: false, desktop, actionService));
+        Assert.Single(state.Annotations.Items);
+
+        Assert.True(state.HandleKeyDown(Keys.C, control: true, shift: false, alt: false, desktop, actionService));
+        Assert.Equal(OverlayOutcome.CopiedScreenshot, state.Outcome);
+        Assert.Equal(1, platform.CopyCount);
+
+        CaptureOverlayState saveState = new(MultiMonitorBounds, settings);
+        saveState.SetSelection(new Rectangle(50, 60, 180, 120));
+        platform.NextSaveResult = null;
+        Assert.True(saveState.HandleKeyDown(Keys.S, control: true, shift: false, alt: false, desktop, actionService));
+        Assert.Equal(OverlayOutcome.None, saveState.Outcome);
+
+        string expectedSavePath = Path.Combine(_tempDir, "saved_overlay.png");
+        platform.NextSaveResult = new SaveDialogSelection(expectedSavePath, ScreenshotImageFormat.Png);
+        Assert.True(saveState.HandleKeyDown(Keys.S, control: true, shift: false, alt: false, desktop, actionService));
+        Assert.Equal(OverlayOutcome.SavedScreenshot, saveState.Outcome);
+        Assert.Equal(Path.GetFullPath(expectedSavePath), saveState.BuildResult().SavedFilePath);
+
+        CaptureOverlayState printState = new(MultiMonitorBounds, settings);
+        printState.SetSelection(new Rectangle(50, 60, 180, 120));
+        Assert.True(printState.HandleKeyDown(Keys.P, control: true, shift: false, alt: false, desktop, actionService));
+        Assert.Equal(OverlayOutcome.PrintedScreenshot, printState.Outcome);
+
+        CaptureOverlayState cancelState = new(MultiMonitorBounds, settings);
+        cancelState.SetSelection(new Rectangle(50, 60, 180, 120));
+        Assert.True(cancelState.HandleKeyDown(Keys.Escape, control: false, shift: false, alt: false, desktop, actionService));
+        Assert.Equal(OverlayOutcome.Cancelled, cancelState.Outcome);
+    }
+
+    [Fact]
+    public void OverlayToolbarBuilder_ProducesCompleteDescriptorsAndWpfVisuals()
+    {
+        AnnotationSession session = new();
+        session.ActiveTool = AnnotationTool.BlurPixelate;
+        session.Add(new RectangleAnnotation(new Rectangle(0, 0, 20, 20), Color.Red, 2f));
+
+        IReadOnlyList<OverlayToolbarItemDescriptor> modeItems = OverlayToolbarBuilder.BuildModePillDescriptors(OverlayMode.Video);
+        Assert.Equal(2, modeItems.Count);
+        Assert.False(modeItems[0].IsActive);
+        Assert.True(modeItems[1].IsActive);
+
+        IReadOnlyList<OverlayToolbarItemDescriptor> annotationItems = OverlayToolbarBuilder.BuildAnnotationToolbarDescriptors(session);
+        Assert.Equal(9, annotationItems.Count);
+        Assert.Contains(annotationItems, item => item.Id == "BlurPixelate" && item.IsActive);
+        Assert.Contains(annotationItems, item => item.Id == "Undo" && item.IsEnabled);
+
+        IReadOnlyList<OverlayToolbarItemDescriptor> screenshotActions = OverlayToolbarBuilder.BuildScreenshotActionDescriptors(hasSelection: true);
+        Assert.Equal(5, screenshotActions.Count);
+        Assert.All(screenshotActions, item => Assert.True(item.IsEnabled));
+
+        IReadOnlyList<OverlayToolbarItemDescriptor> videoActionsNoSelection = OverlayToolbarBuilder.BuildVideoActionDescriptors(hasSelection: false);
+        Assert.Equal(3, videoActionsNoSelection.Count);
+        Assert.False(videoActionsNoSelection.Single(item => item.Id == "Record").IsEnabled);
+        Assert.True(videoActionsNoSelection.Single(item => item.Id == "Fullscreen").IsEnabled);
+
+        RunOnStaThread(() =>
+        {
+            var pill = OverlayToolbarBuilder.CreateModePill(OverlayMode.Screenshot, _ => { });
+            var annotBar = OverlayToolbarBuilder.CreateAnnotationToolbar(
+                session,
+                _ => { },
+                () => { },
+                () => { });
+            var actionBar = OverlayToolbarBuilder.CreateScreenshotActionToolbar(
+                hasSelection: true,
+                () => { },
+                () => { },
+                () => { },
+                () => { },
+                () => { });
+            var videoBar = OverlayToolbarBuilder.CreateVideoActionToolbar(
+                hasSelection: true,
+                () => { },
+                () => { },
+                () => { });
+
+            Assert.NotNull(pill);
+            Assert.NotNull(annotBar);
+            Assert.NotNull(actionBar);
+            Assert.NotNull(videoBar);
+        });
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_tempDir))
+            {
+                Directory.Delete(_tempDir, recursive: true);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private static void RunOnStaThread(Action action)
+    {
+        Exception? captured = null;
+        Thread thread = new(() =>
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                captured = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (captured is not null)
+        {
+            throw new InvalidOperationException("STA overlay toolbar test failed.", captured);
+        }
+    }
+
+    private sealed class FakePlatform : IScreenshotPlatformAdapter
+    {
+        public int CopyCount { get; private set; }
+
+        public SaveDialogSelection? NextSaveResult { get; set; }
+
+        public bool PrintResult { get; set; }
+
+        public void SetClipboardBitmap(Bitmap bitmap)
+        {
+            CopyCount++;
+        }
+
+        public SaveDialogSelection? PromptSaveFile(SaveDialogRequest request)
+        {
+            return NextSaveResult;
+        }
+
+        public bool PrintBitmap(Bitmap bitmap, string documentTitle)
+        {
+            return PrintResult;
+        }
+
+        public void LaunchExplorerSelect(string fullFilePath)
+        {
+        }
+    }
+}
