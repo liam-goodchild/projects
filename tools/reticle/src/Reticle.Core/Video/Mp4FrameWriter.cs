@@ -37,7 +37,7 @@ public sealed class Mp4FrameWriter : IDisposable
         Height = AlignDimensionEven(height);
         Fps = fps;
         _frameDurationHns = Math.Max(1L, 10_000_000L / fps);
-        _frameScratch = new byte[Width * Height * 4];
+        _frameScratch = new byte[checked(Width * Height * 4)];
 
         uint targetBitrate = bitrate is > 0
             ? (uint)bitrate.Value
@@ -226,12 +226,13 @@ public sealed class Mp4FrameWriter : IDisposable
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sourceWidth);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sourceHeight);
-        if (sourceStride < sourceWidth * 4)
+        long minStride = checked((long)sourceWidth * 4L);
+        if (sourceStride < minStride)
         {
             throw new ArgumentOutOfRangeException(nameof(sourceStride));
         }
 
-        int requiredBytes = ((sourceHeight - 1) * sourceStride) + (sourceWidth * 4);
+        long requiredBytes = checked(((long)(sourceHeight - 1) * sourceStride) + minStride);
         if (bgraPixels.Length < requiredBytes)
         {
             throw new ArgumentException("Source pixel buffer is smaller than the declared dimensions and stride.", nameof(bgraPixels));
@@ -244,15 +245,15 @@ public sealed class Mp4FrameWriter : IDisposable
         }
 
         Array.Clear(_frameScratch);
-        int copyWidthBytes = Math.Min(sourceWidth, Width) * 4;
+        int copyWidthBytes = checked(Math.Min(sourceWidth, Width) * 4);
         int copyHeight = Math.Min(sourceHeight, Height);
-        int destStride = Width * 4;
+        int destStride = checked(Width * 4);
 
         for (int srcY = 0; srcY < copyHeight; srcY++)
         {
             int destY = Height - 1 - srcY;
-            ReadOnlySpan<byte> srcRow = bgraPixels.Slice(srcY * sourceStride, copyWidthBytes);
-            Span<byte> destRow = _frameScratch.AsSpan(destY * destStride, copyWidthBytes);
+            ReadOnlySpan<byte> srcRow = bgraPixels.Slice(checked((int)((long)srcY * sourceStride)), copyWidthBytes);
+            Span<byte> destRow = _frameScratch.AsSpan(checked(destY * destStride), copyWidthBytes);
             srcRow.CopyTo(destRow);
         }
 
@@ -340,15 +341,15 @@ public sealed class Mp4FrameWriter : IDisposable
     private void PackTopDownFromPointer(IntPtr scan0, int sourceWidth, int sourceHeight, int sourceStride)
     {
         Array.Clear(_frameScratch);
-        int copyWidthBytes = Math.Min(sourceWidth, Width) * 4;
+        int copyWidthBytes = checked(Math.Min(sourceWidth, Width) * 4);
         int copyHeight = Math.Min(sourceHeight, Height);
-        int destStride = Width * 4;
+        int destStride = checked(Width * 4);
 
         for (int srcY = 0; srcY < copyHeight; srcY++)
         {
             int destY = Height - 1 - srcY;
-            IntPtr rowPtr = IntPtr.Add(scan0, srcY * sourceStride);
-            Marshal.Copy(rowPtr, _frameScratch, destY * destStride, copyWidthBytes);
+            IntPtr rowPtr = scan0 + checked((nint)srcY * sourceStride);
+            Marshal.Copy(rowPtr, _frameScratch, checked(destY * destStride), copyWidthBytes);
         }
     }
 
@@ -370,9 +371,14 @@ public sealed class Mp4FrameWriter : IDisposable
         try
         {
             MfInterop.CheckHr(MfInterop.MFCreateMemoryBuffer((uint)_frameScratch.Length, out mediaBuffer), "MFCreateMemoryBuffer");
-            MfInterop.CheckHr(mediaBuffer.Lock(out IntPtr bufferPtr, out _, out _), "Lock");
+            MfInterop.CheckHr(mediaBuffer.Lock(out IntPtr bufferPtr, out uint maxLen, out _), "Lock");
             try
             {
+                if (bufferPtr == IntPtr.Zero || maxLen < (uint)_frameScratch.Length)
+                {
+                    throw new InvalidOperationException("Media Foundation buffer lock returned an invalid pointer or insufficient capacity.");
+                }
+
                 Marshal.Copy(_frameScratch, 0, bufferPtr, _frameScratch.Length);
             }
             finally

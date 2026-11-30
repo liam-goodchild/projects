@@ -307,64 +307,97 @@ public static class AnnotationRenderer
             return;
         }
 
-        int blockSize = Math.Max(2, requestedBlockSize);
         BitmapData data = targetBitmap.LockBits(region, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
         try
         {
-            int stride = Math.Abs(data.Stride);
-            byte[] buffer = new byte[stride * region.Height];
-            Marshal.Copy(data.Scan0, buffer, 0, buffer.Length);
-
-            for (int blockY = 0; blockY < region.Height; blockY += blockSize)
-            {
-                int currentBlockHeight = Math.Min(blockSize, region.Height - blockY);
-                for (int blockX = 0; blockX < region.Width; blockX += blockSize)
-                {
-                    int currentBlockWidth = Math.Min(blockSize, region.Width - blockX);
-                    long sumB = 0;
-                    long sumG = 0;
-                    long sumR = 0;
-                    long sumA = 0;
-                    int count = currentBlockWidth * currentBlockHeight;
-
-                    for (int y = blockY; y < blockY + currentBlockHeight; y++)
-                    {
-                        int rowOffset = y * stride;
-                        for (int x = blockX; x < blockX + currentBlockWidth; x++)
-                        {
-                            int idx = rowOffset + (x * 4);
-                            sumB += buffer[idx];
-                            sumG += buffer[idx + 1];
-                            sumR += buffer[idx + 2];
-                            sumA += buffer[idx + 3];
-                        }
-                    }
-
-                    byte avgB = (byte)(sumB / count);
-                    byte avgG = (byte)(sumG / count);
-                    byte avgR = (byte)(sumR / count);
-                    byte avgA = (byte)(sumA / count);
-
-                    for (int y = blockY; y < blockY + currentBlockHeight; y++)
-                    {
-                        int rowOffset = y * stride;
-                        for (int x = blockX; x < blockX + currentBlockWidth; x++)
-                        {
-                            int idx = rowOffset + (x * 4);
-                            buffer[idx] = avgB;
-                            buffer[idx + 1] = avgG;
-                            buffer[idx + 2] = avgR;
-                            buffer[idx + 3] = avgA;
-                        }
-                    }
-                }
-            }
-
-            Marshal.Copy(buffer, 0, data.Scan0, buffer.Length);
+            ApplyPixelateBuffer(data.Scan0, data.Stride, region.Width, region.Height, requestedBlockSize);
         }
         finally
         {
             targetBitmap.UnlockBits(data);
         }
+    }
+
+    public static void ApplyPixelateBuffer(
+        IntPtr scan0,
+        int dataStride,
+        int width,
+        int height,
+        int requestedBlockSize)
+    {
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
+        if (scan0 == IntPtr.Zero)
+        {
+            throw new ArgumentNullException(nameof(scan0));
+        }
+
+        int stride = checked(Math.Abs(dataStride));
+        int minRowBytes = checked(width * 4);
+        if (stride < minRowBytes)
+        {
+            throw new ArgumentOutOfRangeException(nameof(dataStride));
+        }
+
+        int blockSize = Math.Max(2, requestedBlockSize);
+        int byteCount = checked(stride * height);
+        IntPtr basePtr = dataStride < 0
+            ? scan0 + checked((nint)dataStride * (height - 1))
+            : scan0;
+
+        byte[] buffer = new byte[byteCount];
+        Marshal.Copy(basePtr, buffer, 0, buffer.Length);
+
+        for (int blockY = 0; blockY < height; blockY += blockSize)
+        {
+            int currentBlockHeight = Math.Min(blockSize, height - blockY);
+            for (int blockX = 0; blockX < width; blockX += blockSize)
+            {
+                int currentBlockWidth = Math.Min(blockSize, width - blockX);
+                long sumB = 0;
+                long sumG = 0;
+                long sumR = 0;
+                long sumA = 0;
+                int count = currentBlockWidth * currentBlockHeight;
+
+                for (int y = blockY; y < blockY + currentBlockHeight; y++)
+                {
+                    int bufferRow = dataStride < 0 ? (height - 1 - y) : y;
+                    int rowOffset = bufferRow * stride;
+                    for (int x = blockX; x < blockX + currentBlockWidth; x++)
+                    {
+                        int idx = rowOffset + (x * 4);
+                        sumB += buffer[idx];
+                        sumG += buffer[idx + 1];
+                        sumR += buffer[idx + 2];
+                        sumA += buffer[idx + 3];
+                    }
+                }
+
+                byte avgB = (byte)(sumB / count);
+                byte avgG = (byte)(sumG / count);
+                byte avgR = (byte)(sumR / count);
+                byte avgA = (byte)(sumA / count);
+
+                for (int y = blockY; y < blockY + currentBlockHeight; y++)
+                {
+                    int bufferRow = dataStride < 0 ? (height - 1 - y) : y;
+                    int rowOffset = bufferRow * stride;
+                    for (int x = blockX; x < blockX + currentBlockWidth; x++)
+                    {
+                        int idx = rowOffset + (x * 4);
+                        buffer[idx] = avgB;
+                        buffer[idx + 1] = avgG;
+                        buffer[idx + 2] = avgR;
+                        buffer[idx + 3] = avgA;
+                    }
+                }
+            }
+        }
+
+        Marshal.Copy(buffer, 0, basePtr, buffer.Length);
     }
 }

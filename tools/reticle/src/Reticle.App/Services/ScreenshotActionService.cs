@@ -62,7 +62,31 @@ public sealed class ScreenshotActionService
     public static string BuildExplorerSelectArguments(string filePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
-        return $"/select,\"{Path.GetFullPath(filePath)}\"";
+        if (filePath.Contains('"'))
+        {
+            throw new ArgumentException("File path must not contain double-quote characters.", nameof(filePath));
+        }
+
+        string fullPath = Path.GetFullPath(filePath);
+        if (fullPath.Contains('"'))
+        {
+            throw new ArgumentException("File path must not contain double-quote characters.", nameof(filePath));
+        }
+
+        return $"/select,\"{fullPath}\"";
+    }
+
+    public static ProcessStartInfo CreateExplorerSelectStartInfo(string filePath)
+    {
+        string arguments = BuildExplorerSelectArguments(filePath);
+        string explorerPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+            "explorer.exe");
+
+        return new ProcessStartInfo(explorerPath, arguments)
+        {
+            UseShellExecute = false,
+        };
     }
 
     public void CopyToClipboard(Bitmap bitmap)
@@ -327,11 +351,7 @@ public sealed class ScreenshotActionService
 
         public void LaunchExplorerSelect(string fullFilePath)
         {
-            ProcessStartInfo startInfo = new("explorer.exe", BuildExplorerSelectArguments(fullFilePath))
-            {
-                UseShellExecute = true,
-            };
-            Process.Start(startInfo);
+            Process.Start(CreateExplorerSelectStartInfo(fullFilePath));
         }
 
         [DllImport("gdi32.dll", SetLastError = true)]

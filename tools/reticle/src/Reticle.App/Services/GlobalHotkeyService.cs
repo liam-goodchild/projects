@@ -149,10 +149,16 @@ public sealed class GlobalHotkeyService : IDisposable
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WmHotkey && _registeredActionsById.TryGetValue(wParam.ToInt32(), out HotkeyAction action))
+        if (msg == WmHotkey)
         {
-            handled = true;
-            HotkeyPressed?.Invoke(this, action);
+            long rawId = wParam.ToInt64();
+            if (rawId >= int.MinValue
+                && rawId <= int.MaxValue
+                && _registeredActionsById.TryGetValue((int)rawId, out HotkeyAction action))
+            {
+                handled = true;
+                HotkeyPressed?.Invoke(this, action);
+            }
         }
 
         return IntPtr.Zero;
