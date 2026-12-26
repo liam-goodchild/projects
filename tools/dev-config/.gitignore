@@ -1,0 +1,47 @@
+# Exclude everything by default
+*
+
+# Skills (repo source of truth for Claude and Codex)
+!skills/
+!skills/**
+
+# Claude Code
+!claude/
+!claude/**
+!CLAUDE.md
+
+# Codex CLI
+!codex/
+!codex/**
+
+# Shared global agent instructions
+!system/
+!system/**
+
+# Git
+!git/
+!git/**
+
+# Scripts
+!scripts/
+!scripts/**
+
+# Portable commands
+!tools/
+!tools/**
+
+# Repo meta
+!.gitignore
+!README.md
+!CLAUDE.md
+!AGENTS.md
+!docs/
+!docs/**
+
+# GitHub
+!.github/
+
+# Microsoft Foundry Skill
+skills/microsoft-foundry/**
+
+__pycache__/

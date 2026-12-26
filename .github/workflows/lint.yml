@@ -1,0 +1,15 @@
+name: Lint
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    uses: liam-goodchild/pipeline-templates/.github/workflows/reusable-lint.yml@38aba49e98bf9eb977884901151efe5ba5073573
+    with:
+      flavor: cupcake
+      config_file: .github/validation/.mega-linter.yml

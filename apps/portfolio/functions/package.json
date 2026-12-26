@@ -1,0 +1,13 @@
+{
+  "name": "swa-api",
+  "version": "1.0.0",
+  "main": "index.js",
+  "private": true,
+  "engines": {
+    "node": "20.x"
+  },
+  "dependencies": {
+    "@azure/cosmos": "4.9.3",
+    "@azure/functions": "4.14.0"
+  }
+}
