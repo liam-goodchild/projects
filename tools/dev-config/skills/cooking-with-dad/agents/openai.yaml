@@ -1,0 +1,6 @@
+interface:
+  display_name: "Cooking With Dad"
+  short_description: "Calm, prep-first family cooking with the why behind every step"
+  default_prompt: "Use $cooking-with-dad to help me cook a family meal."
+policy:
+  allow_implicit_invocation: true
