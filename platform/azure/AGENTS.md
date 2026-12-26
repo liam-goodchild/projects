@@ -13,10 +13,10 @@ Terraform root module for the Sky Haven Azure landing zone platform layer. Provi
 Prerequisites: `az login` and the secret Terraform variables exported for local use. The platform Key Vault is the source of truth for secrets (requires `Key Vault Secrets Officer`/`User` on the vault):
 
 ```bash
-export TF_VAR_cloudflare_api_token=$(az keyvault secret show --vault-name kv-platform-prd-uks-02 --name cloudflare-api-token --query value -o tsv)
-export TF_VAR_cloudflare_account_id=$(az keyvault secret show --vault-name kv-platform-prd-uks-02 --name cloudflare-account-id --query value -o tsv)
-export TF_VAR_porkbun_api_key=$(az keyvault secret show --vault-name kv-platform-prd-uks-02 --name porkbun-api-key --query value -o tsv)
-export TF_VAR_porkbun_secret_api_key=$(az keyvault secret show --vault-name kv-platform-prd-uks-02 --name porkbun-secret-api-key --query value -o tsv)
+export TF_VAR_cloudflare_api_token=$(az keyvault secret show --vault-name kv-platform-prd-uks-02 --name platform-cloudflare-api-token --query value -o tsv)
+export TF_VAR_cloudflare_account_id=$(az keyvault secret show --vault-name kv-platform-prd-uks-02 --name platform-cloudflare-account-id --query value -o tsv)
+export TF_VAR_porkbun_api_key=$(az keyvault secret show --vault-name kv-platform-prd-uks-02 --name platform-porkbun-api-key --query value -o tsv)
+export TF_VAR_porkbun_secret_api_key=$(az keyvault secret show --vault-name kv-platform-prd-uks-02 --name platform-porkbun-secret-api-key --query value -o tsv)
 
 terraform -chdir=infra init \
   -backend-config="resource_group_name=rg-platform-prd-uks-01" \
@@ -33,14 +33,9 @@ terraform -chdir=infra apply -var-file="vars/globals.tfvars" -var-file="vars/prd
 
 - `scripts/bootstrap-platform.sh` - single script creating, per environment, the platform resource group (`rg-platform-{env}-uks-01`) with delete lock, tfstate storage account, platform Key Vault, OIDC service principals with federated credentials and role assignments, GitHub environments, and the `AZURE_*` GitHub environment variables. Safe to re-run.
 
-## Pipeline Behaviour
+## Applying changes
 
-Pipelines consume shared reusable workflows and composite actions from `skyhaven-ltd/pipeline-engineering-github-actions`, SHA-pinned to a released tag.
-
-- **`lint.yml`** - MegaLinter via the shared `reusable-lint.yml` on every PR to `main`; tuned by `.github/validation/.mega-linter.yml`.
-- **`pr-validation.yml`** - shared `reusable-terraform.yml`: Terraform hygiene, zizmor, then a real `prd` plan with Checkov deep analysis. Azure identity comes from the `AZURE_*` GitHub environment **variables**; plan-time secrets are declared via the `tf_var_secrets` input and fetched from the platform Key Vault after OIDC login. No `secrets:` block.
-- **`terraform.yml`** - deploy workflow (plan/apply/destroy for `prd`). OIDC login with `vars.AZURE_*`, then the shared `keyvault-secrets` composite action exports `TF_VAR_*` values from `kv-platform-{env}-uks-02`. State plumbing is delegated to the shared composite actions.
-- **`tag.yml`** - auto-tag on PR merge via shared `reusable-tag.yml` (`major/**`/`minor/**`/`patch/**` branch prefix drives the semver bump).
+There is no pipeline. Apply this module by hand, signed in to the personal Azure tenant. Terraform state is in the `infra-landingzone-platform` container, and secrets come from `kv-platform-prd-uks-02`.
 
 ## Architecture
 
@@ -58,7 +53,7 @@ Sensitive provider variables (`cloudflare_api_token`, `porkbun_api_key`, `porkbu
 
 ### State backend
 
-Azure Storage with azurerm backend. Resource group `rg-platform-prd-uks-01`, storage account `stplatformprduks02`. Container name matches repository name (`infra-landingzone-platform`). Single state file covers all resources. The same resource group also holds the platform Key Vault `kv-platform-prd-uks-02` (`dev` equivalents exist for the other repos).
+Azure Storage with azurerm backend. Resource group `rg-platform-prd-uks-01`, storage account `stplatformprduks02`. The container is `infra-landingzone-platform`. Single state file covers all resources. The same resource group also holds the platform Key Vault `kv-platform-prd-uks-02` (`dev` equivalents exist for the other repos).
 
 ### Tfvars layout
 

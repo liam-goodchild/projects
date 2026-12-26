@@ -33,7 +33,8 @@ set -euo pipefail
 ###############################################################################
 
 TENANT_ID="bcfa57b3-7ca9-479a-bd62-2d2894d69ee4"
-GITHUB_OWNER="skyhaven-ltd"
+GITHUB_OWNER="liam-goodchild"
+GITHUB_OWNER_ID="131204090"
 PLATFORM_SUB="cefc8742-e1dd-4b24-90a9-07e3d3c80d88" # Hosts state + Key Vaults
 
 WORKLOAD="platform"
@@ -41,7 +42,7 @@ LOCATION="uksouth"
 LOCATION_SHORT="uks"
 RG_INSTANCE="01"       # Resource group (subscription-scoped, no collisions)
 RESOURCE_INSTANCE="02" # Storage account + Key Vault (globally unique names)
-ENVIRONMENTS=("prd" "dev")
+ENVIRONMENTS=("prd")
 
 ROLE="Owner" # Owner required for Terraform to manage role assignments
 TFSTATE_ROLE="Storage Account Contributor"
@@ -65,13 +66,13 @@ declare -A ROLE_ASSIGNMENT_SCOPES=(
 # Map each scope to the repos and environments that need federated credentials.
 # Format: "repo:environment" pairs. Each pair gets its own federated credential.
 #
-# infra-homelab-config deploys no Azure resources — it reaches Azure only for
+# homelab deploys no Azure resources — it reaches Azure only for
 # Terraform state and Key Vault reads, both of which spn-personal already holds
 # on the platform storage account and vault (Part 2).
 declare -A GITHUB_REPOS=(
-	["platform"]="infra-landingzone-platform:prd"
-	["personal"]="app-certwatch-web:dev app-certwatch-web:prd app-cvengine-portfolio:dev app-cvengine-portfolio:prd app-powertoggle-vm:dev app-powertoggle-vm:prd infra-engineering-template:dev infra-engineering-template:prd infra-homelab-config:homelab"
-	["customer"]="app-braveart-gallery:dev app-braveart-gallery:prd app-goodnews-web:prd"
+	["platform"]=""
+	["personal"]="projects:portfolio homelab:homelab"
+	["customer"]="projects:goodnews"
 )
 
 # "repo:environment" pairs whose GitHub environment only releases its secrets to
@@ -79,8 +80,8 @@ declare -A GITHUB_REPOS=(
 # that reach inside the home network, so it must never be claimable from a
 # feature branch. Deliberately a custom branch policy rather than the built-in
 # `protected_branches`, which keys off *classic* branch protection and ignores
-# the repository rulesets this org uses — it would silently permit any branch.
-PROTECTED_ENVIRONMENTS=("infra-homelab-config:homelab")
+# the repository rulesets these repositories use — it would silently permit any branch.
+PROTECTED_ENVIRONMENTS=("projects:portfolio" "projects:goodnews" "homelab:homelab")
 
 SCOPES=("platform" "personal" "customer")
 
@@ -481,7 +482,8 @@ for SCOPE in "${SCOPES[@]}"; do
 			REPO="${ENTRY%%:*}"
 			ENV="${ENTRY##*:}"
 			FC_NAME="fc-${REPO}-${ENV}"
-			FC_SUBJECT="repo:${GITHUB_OWNER}/${REPO}:environment:${ENV}"
+			REPO_ID=$(gh api "repos/${GITHUB_OWNER}/${REPO}" --jq .id)
+			FC_SUBJECT="repo:${GITHUB_OWNER}@${GITHUB_OWNER_ID}/${REPO}@${REPO_ID}:environment:${ENV}"
 
 			echo "Adding federated credential: ${FC_NAME} (${FC_SUBJECT})..."
 
@@ -584,7 +586,7 @@ cat <<'EOF'
 Expected Key Vault secrets (populate with `az keyvault secret set
 --vault-name <vault> --name <name> --value '<value>'`):
 
-  Platform (both vaults):
+  Platform (prd vault):
     platform-cloudflare-api-token
     platform-cloudflare-account-id
     platform-infracost-api-key
@@ -592,16 +594,11 @@ Expected Key Vault secrets (populate with `az keyvault secret set
   Repo-specific:
     platform-porkbun-api-key                 (prd vault)
     platform-porkbun-secret-api-key          (prd vault)
-    app-braveart-yoco-secret-key             (both vaults)
-    app-certwatch-entra-client-secret        (both vaults)
-    app-certwatch-brevo-api-key              (both vaults)
-    app-cvengine-blog-notify-token           (both vaults)
-    app-cvengine-brevo-api-key               (both vaults)
-    platform-github-app-id                   (prd vault)
-    platform-github-app-installation-id      (prd vault)
-    platform-github-app-private-key          (prd vault)
+    app-cvengine-blog-notify-token           (prd vault)
+    app-cvengine-brevo-api-key               (prd vault)
+    app-goodnews-resend-api-key              (prd vault)
 
-infra-homelab-config stores its environment-owned credentials under the
+homelab stores its environment-owned credentials under the
 `homelab-` prefix in the production vault. Its workflows are the authoritative
 list because those credentials evolve independently of the platform bootstrap.
 EOF
