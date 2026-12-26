@@ -1,0 +1,50 @@
+name: Goodnews Infrastructure
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/goodnews/infra/**"
+      - ".github/workflows/goodnews-infra.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/goodnews/infra/**"
+      - ".github/workflows/goodnews-infra.yml"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Apply the plan"
+        type: boolean
+        default: false
+      allow_destroy:
+        description: "Permit deletions and replacements"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: liam-goodchild/pipeline-templates/.github/workflows/reusable-terraform-check.yml@38aba49e98bf9eb977884901151efe5ba5073573
+    with:
+      working_directory: apps/goodnews/infra
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: check
+    permissions:
+      contents: read
+      id-token: write
+    uses: liam-goodchild/pipeline-templates/.github/workflows/reusable-terraform-deploy.yml@38aba49e98bf9eb977884901151efe5ba5073573
+    with:
+      environment: goodnews
+      working_directory: apps/goodnews/infra
+      state_container: app-goodnews-web
+      apply: ${{ github.event_name == 'push' || inputs.apply }}
+      allow_destroy: ${{ inputs.allow_destroy || false }}
+      checkov_config: apps/goodnews/infra/.checkov.yaml
+      tf_var_secrets: |
+        TF_VAR_cloudflare_api_token=platform-cloudflare-api-token
+        TF_VAR_cloudflare_account_id=platform-cloudflare-account-id
