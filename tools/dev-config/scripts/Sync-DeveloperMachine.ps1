@@ -27,7 +27,7 @@
     credential helper).
 
 .PARAMETER Organization
-    GitHub organisation whose repositories are cloned. Defaults to skyhaven-ltd.
+    GitHub account whose repositories are cloned. Defaults to liam-goodchild.
 
 .PARAMETER RepositoriesRoot
     Root directory below which Git repositories are discovered and pulled.
@@ -70,7 +70,7 @@
 
 [CmdletBinding(SupportsShouldProcess = $true)]
 param (
-    [string]$Organization = "skyhaven-ltd",
+    [string]$Organization = "liam-goodchild",
     [string]$RepositoriesRoot,
     [string]$CloneRoot,
     [switch]$NoScheduledTask,

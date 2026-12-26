@@ -60,7 +60,7 @@ The body is the instruction prompt used by Claude or Codex when the skill is inv
 `scripts/Sync-DeveloperMachine.ps1` is the idempotent single entry point — run it once manually on a new machine and it maintains itself from then on. Each run it:
 
 1. Registers/refreshes its own per-user logon scheduled task (RunLevel Limited, no admin needed) and removes the legacy "Git Pull All Repositories" / "Install Developer Config" tasks
-2. Lists non-archived repos in the `skyhaven-ltd` GitHub org (via `gh`) and clones any missing under `<RepositoriesRoot>\Sky Haven` — new org repos appear automatically on the next run
+2. Lists non-archived repos in the `liam-goodchild` GitHub account (via `gh`) and clones any missing under `<RepositoriesRoot>\Sky Haven` — new org repos appear automatically on the next run
 3. Runs `Update-GitRepositories.ps1` to `git pull --ff-only` every repo under the root (honouring the per-machine include list in `scripts/git-repositories/<COMPUTERNAME>.txt`)
 4. Runs `Install-DeveloperConfig.ps1`, which installs skills into `~/.claude/skills` and `~/.codex/skills` (or `CODEX_HOME/skills`), preserving Claude compatibility; use `-CheckHealth` to run the read-only machine checks afterwards
 
@@ -81,8 +81,8 @@ Existing skill edits are immediately available on linked machines after a `git p
 Clone the repo and run the install script (Windows):
 
 ```powershell
-git clone https://github.com/liam-goodchild/ops-developer-config.git "C:\Local Files\Repositories\Sky Haven\ops-developer-config"
-cd "C:\Local Files\Repositories\Sky Haven\ops-developer-config"
+git clone https://github.com/liam-goodchild/projects.git "C:\Local Files\Repositories\Sky Haven\projects"
+cd "C:\Local Files\Repositories\Sky Haven\projects\tools\dev-config"
 .\scripts\Install-DeveloperConfig.ps1
 ```
 
@@ -123,7 +123,7 @@ path when installing the `Update-GitRepositories.ps1` task.
 ### Pulling updates on an existing device
 
 ```powershell
-cd "C:\Local Files\Repositories\Sky Haven\ops-developer-config"
+cd "C:\Local Files\Repositories\Sky Haven\projects\tools\dev-config"
 git pull
 ```
 

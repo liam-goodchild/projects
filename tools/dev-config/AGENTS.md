@@ -63,8 +63,8 @@ Existing skill edits are immediately available on linked machines after a `git p
 Clone the repo and run the install script (Windows):
 
 ```powershell
-git clone https://github.com/liam-goodchild/ops-developer-config.git "C:\Local Files\Repositories\Sky Haven\ops-developer-config"
-cd "C:\Local Files\Repositories\Sky Haven\ops-developer-config"
+git clone https://github.com/liam-goodchild/projects.git "C:\Local Files\Repositories\Sky Haven\projects"
+cd "C:\Local Files\Repositories\Sky Haven\projects\tools\dev-config"
 .\scripts\Install-DeveloperConfig.ps1
 ```
 
@@ -105,7 +105,7 @@ path when installing the `Update-GitRepositories.ps1` task.
 ### Pulling updates on an existing device
 
 ```powershell
-cd "C:\Local Files\Repositories\Sky Haven\ops-developer-config"
+cd "C:\Local Files\Repositories\Sky Haven\projects\tools\dev-config"
 git pull
 ```
 
