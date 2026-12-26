@@ -53,28 +53,11 @@ Browser → Azure Static Web App (frontend/) → Azure Function API (`/api/Updat
 
 Terraform: `1.15.3` (CI pins `1.15.3`). Providers: `azurerm >= 4.0 < 5.0`, `azuread >= 3.0 < 4.0`.
 
-### CI/CD (GitHub Actions)
+### CI/CD
 
-Workflows in `.github/workflows/`:
+Workflows live in the repository root under `.github/workflows/`:
 
-- **terraform.yml** - Push to `major/**`, `minor/**`, `patch/**` under `infra/**`, or `workflow_dispatch` (env: dev/prd, action: plan/apply/destroy). Uses OIDC (`ARM_USE_OIDC=true`) via federated creds; no client secret. Composite action `./.github/actions/ensure-tfstate-container` bootstraps the backend container.
-- **swa.yml** - Push to `major/**` / `minor/**` / `patch/**` under `frontend/**` or `functions/**`. Logs into Azure via OIDC, fetches the SWA deployment token at runtime with `az staticwebapp secrets list`, then runs `azure/static-web-apps-deploy`. `app_location: frontend`, `api_location: functions`.
-- **linting.yml** - Super-Linter (Biome disabled).
-- **zizmor.yml** - GitHub Actions workflow security scanner.
-- **tag.yml** - Git version tagging.
+- **portfolio-site.yml**: builds on pull requests, and deploys the site when `main` changes.
+- **portfolio-infra.yml**: checks Terraform on pull requests, and applies it when `main` changes. It stops on an unexpected deletion or replacement.
 
-Linter configs in `.github/linters/` (Prettier, TFLint, Checkov).
-
-Environment **variables** required (`dev` / `prd`): `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_PLATFORM_SUBSCRIPTION_ID` (set by `infra-landingzone-platform/scripts/bootstrap-platform.sh`). Sensitive values are fetched from the platform Key Vault (`kv-platform-<env>-uks-02`) after OIDC login.
-
-Branch naming drives CI: only `major/**`, `minor/**`, `patch/**` branches trigger deploy workflows on push.
-
-### Pipeline Hardening Conventions
-
-Workflows follow zizmor/Checkov findings baked into CI:
-
-- `persist-credentials: false` on every `actions/checkout`.
-- Third-party actions pinned to commit SHA with a trailing `# vX.Y.Z` comment (e.g. `azure/login@a457da9...`). First-party `actions/*` may use `@vN`.
-- Least-privilege `permissions:` block per workflow; `id-token: write` only where OIDC is needed.
-
-Keep these when editing or adding workflows.
+Both deploy through the `portfolio` GitHub environment, which only `main` can use. Terraform state is in the `app-cvengine-portfolio` container.

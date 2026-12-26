@@ -67,6 +67,7 @@ def changed_blog_sources(base: str | None, head: str) -> set[str]:
             [
                 "diff",
                 "--name-only",
+                "--relative",
                 "--diff-filter=ACMR",
                 resolved_base,
                 head,

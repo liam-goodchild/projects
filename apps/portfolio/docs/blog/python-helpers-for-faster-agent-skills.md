@@ -11,7 +11,7 @@ tags:
   - Python
 ---
 
-I have been reworking the skills in my [`ops-developer-config`](https://github.com/liam-goodchild/ops-developer-config) repository so Codex and Claude spend less time doing chores.
+I have been reworking the skills in my [`ops-developer-config`](https://github.com/liam-goodchild/projects/tree/main/tools/dev-config) repository so Codex and Claude spend less time doing chores.
 
 That repo is where I keep the small workflows I use across projects: Git cleanup, commit and push, PR creation, Terraform formatting, Obsidian maintenance, study helpers, blog post creation, and a few others. The pattern that has emerged is simple: if the task is repeatable, deterministic, and easy to express as inputs and outputs, it probably belongs in Python. The model should handle judgement, not parse command output for the hundredth time.
 
